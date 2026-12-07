@@ -1,0 +1,131 @@
+// Modelo de dados do EmailHub (ver docs/ESPECIFICACAO.md, se\u00e7\u00f5es 5 e 14.3)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id                   String    @id @default(cuid())
+  googleId             String    @unique
+  email                String    @unique
+  name                 String?
+  picture              String?
+  gmailLinked          Boolean   @default(false)
+  lastHistoryId        String?
+  lastSyncedAt         DateTime?
+  // OK | SINCRONIZANDO | ERRO | DESVINCULADO
+  syncStatus           String    @default("OK")
+  notificationsEnabled Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  token            OAuthToken?
+  emails           EmailSummary[]
+  digests          Digest[]
+  senderRules      SenderRule[]
+  feedbacks        Feedback[]
+  googleCredential UserGoogleCredential?
+  apiKeys          UserApiKey[]
+}
+
+/// Tokens OAuth do Google (criptografados com TOKEN_ENCRYPTION_KEY)
+model OAuthToken {
+  userId       String   @id
+  accessToken  String
+  refreshToken String?
+  scope        String
+  expiresAt    DateTime
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmailSummary {
+  id             String    @id @default(cuid())
+  userId         String
+  gmailMessageId String
+  threadId       String
+  from           String
+  subject        String
+  snippet        String
+  receivedAt     DateTime
+  labels         String    @default("[]") // JSON
+  hasAttachments Boolean   @default(false)
+  // ALTA | MEDIA | BAIXA (preenchido no sprint 2)
+  importance     String?
+  category       String?
+  summary        String?
+  reason         String?
+  actions        String    @default("[]") // JSON
+  deadlines      String    @default("[]") // JSON
+  // REGRA | LLM
+  source         String?
+  notifiedAt     DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, gmailMessageId])
+  @@index([userId, receivedAt])
+}
+
+model Digest {
+  id          String   @id @default(cuid())
+  userId      String
+  periodStart DateTime
+  periodEnd   DateTime
+  bullets     String   @default("[]") // JSON
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SenderRule {
+  id          String @id @default(cuid())
+  userId      String
+  senderEmail String
+  // VIP | IGNORAR
+  type        String
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, senderEmail])
+}
+
+model Feedback {
+  id                  String   @id @default(cuid())
+  userId              String
+  emailSummaryId      String
+  correctedImportance String
+  createdAt           DateTime @default(now())
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Futuro (se\u00e7\u00e3o 14): credenciais OAuth do Google Cloud do pr\u00f3prio usu\u00e1rio
+model UserGoogleCredential {
+  userId                String    @id
+  clientId              String
+  encryptedClientSecret String
+  redirectUri           String
+  status                String    @default("OK")
+  lastValidatedAt       DateTime?
+  createdAt             DateTime  @default(now())
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Futuro (se\u00e7\u00e3o 14): chave de API pr\u00f3pria (ex.: Gemini)
+model UserApiKey {
+  id              String    @id @default(cuid())
+  userId          String
+  provider        String // GEMINI
+  encryptedKey    String
+  last4           String
+  status          String    @default("OK")
+  lastValidatedAt DateTime?
+  createdAt       DateTime  @default(now())
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+}

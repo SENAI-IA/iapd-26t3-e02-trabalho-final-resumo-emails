@@ -1,0 +1,31 @@
+import "server-only";
+import { z } from "zod";
+
+const schema = z.object({
+  GOOGLE_CLIENT_ID: z.string().min(1, "Defina GOOGLE_CLIENT_ID no .env.local"),
+  GOOGLE_CLIENT_SECRET: z.string().min(1, "Defina GOOGLE_CLIENT_SECRET no .env.local"),
+  APP_URL: z.url().default("http://localhost:3000"),
+  SESSION_SECRET: z.string().min(32, "SESSION_SECRET precisa ter ao menos 32 caracteres"),
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, "base64").length === 32, "TOKEN_ENCRYPTION_KEY deve ter 32 bytes em base64"),
+  GEMINI_API_KEY: z.string().optional(),
+  DATABASE_URL: z.string().default("file:./prisma/dev.db"),
+});
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | undefined;
+
+/** L\u00ea e valida as vari\u00e1veis de ambiente (lazy, para n\u00e3o quebrar o build). */
+export function env(): Env {
+  if (!cached) {
+    const parsed = schema.safeParse(process.env);
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `- ${i.path.join(".")}: ${i.message}`).join("\n");
+      throw new Error(`Configura\u00e7\u00e3o inv\u00e1lida no .env.local:\n${issues}`);
+    }
+    cached = parsed.data;
+  }
+  return cached;
+}

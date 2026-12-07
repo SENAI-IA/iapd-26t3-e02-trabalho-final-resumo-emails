@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# EmailHub
 
-## Getting Started
+Aplicação web local em **Next.js + TypeScript** que se conecta ao Gmail do usuário (somente leitura) para listar, priorizar e resumir os e-mails importantes.
 
-First, run the development server:
+Documentação completa dos requisitos e roadmap: [docs/ESPECIFICACAO.md](docs/ESPECIFICACAO.md).
 
+## Estado atual (Sprint 1)
+- Banco SQLite local configurado com Prisma (`prisma/schema.prisma`)
+- Login OAuth 2.0 com Google (PKCE + escopo `gmail.readonly` obrigatório) e sessão criptografada (`iron-session`)
+- Tokens armazenados criptografados com AES-256-GCM no banco local
+- Proteção de rotas (`/dashboard`, `/settings`, `/api/*`) via `src/proxy.ts` + verificação no banco
+- Listagem inicial dos e-mails da Caixa de Entrada (`/api/emails`) com filtro de período (`24h`, `3d`, `7d`) e link para abrir no Gmail
+
+## Como rodar localmente
+
+### 1. Configurar Google Cloud
+1. Crie um projeto no [Google Cloud Console](https://console.cloud.google.com/).
+2. Ative a **Gmail API**.
+3. Configure a **Tela de consentimento OAuth** (Externo, modo Teste) e adicione o seu e-mail em **Usuários de teste**.
+4. Crie uma credencial **ID do cliente OAuth → Aplicativo da Web** com a URI de redirecionamento autorizado:
+   ```
+   http://localhost:3000/api/auth/callback
+   ```
+
+### 2. Variáveis de ambiente
+Copie `.env.example` para `.env.local` e preencha:
+- `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (do passo anterior)
+- `SESSION_SECRET`: gere com
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+  ```
+- `TOKEN_ENCRYPTION_KEY`: gere com
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  ```
+
+### 3. Instalar, migrar o banco e iniciar
 ```bash
+npm install
+npx prisma migrate dev
+npx prisma generate
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Acesse `http://localhost:3000` e clique em **Vincular minha conta Gmail**.
