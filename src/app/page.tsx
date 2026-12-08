@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -19,6 +20,7 @@ async function AuthStatusBanner({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
+  await connection();
   const [{ error }, user] = await Promise.all([searchParams, getCurrentUser()]);
 
   return (

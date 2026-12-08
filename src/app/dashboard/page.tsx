@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { EmailListClient } from "@/components/email-list-client";
 import { getCurrentUser } from "@/lib/session";
 
 async function DashboardContent() {
+  await connection();
   const user = await getCurrentUser();
   if (!user) {
     redirect("/");
@@ -28,12 +30,6 @@ async function DashboardContent() {
           </button>
         </form>
       </header>
-
-      <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        <strong>Sprint 1 (listagem inicial):</strong> conexão com o Gmail ativa e protegida.
-        A pré-triagem por regras, classificação de importância e resumo com Gemini entram na
-        próxima etapa.
-      </div>
 
       <section className="mt-6 flex-1">
         <EmailListClient />

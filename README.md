@@ -4,12 +4,16 @@ Aplicação web local em **Next.js + TypeScript** que se conecta ao Gmail do usu
 
 Documentação completa dos requisitos e roadmap: [docs/ESPECIFICACAO.md](docs/ESPECIFICACAO.md).
 
-## Estado atual (Sprint 1)
-- Banco SQLite local configurado com Prisma (`prisma/schema.prisma`)
+## Estado atual (Sprint 2)
+- Banco SQLite local configurado com Prisma (`prisma/schema.prisma`) e cache de resumos por `messageId` (expira em 7 dias, sem armazenar corpo completo)
 - Login OAuth 2.0 com Google (PKCE + escopo `gmail.readonly` obrigatório) e sessão criptografada (`iron-session`)
 - Tokens armazenados criptografados com AES-256-GCM no banco local
 - Proteção de rotas (`/dashboard`, `/settings`, `/api/*`) via `src/proxy.ts` + verificação no banco
-- Listagem inicial dos e-mails da Caixa de Entrada (`/api/emails`) com filtro de período (`24h`, `3d`, `7d`) e link para abrir no Gmail
+- Parser de e-mails MIME (`src/lib/parser.ts`) com limpeza de HTML, citações, assinaturas e truncamento
+- Pré-triagem determinística (`src/lib/rules.ts`) para promoções, redes sociais, newsletters, notificações e listas VIP/Ignorar
+- Integração com **Gemini API** (`gemini-2.5-flash`, saída JSON estruturada) para classificação de importância, resumo por e-mail, extração de ações/prazos e resumo geral (`/api/digest`)
+- Painel priorizado com card "O que importa agora", contadores, "Ações e prazos" e seção de baixa importância recolhida por padrão
+- Testes unitários do parser e das regras (`npm test`)
 
 ## Como rodar localmente
 
