@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import type { DigestEmailItem, DigestResponse } from "@/lib/digest";
 import type { InboxPeriod } from "@/lib/gmail";
 import type { Category, Importance } from "@/lib/rules";
+import type { SlackStatus } from "@/lib/slack";
+import { SlackPanel } from "./slack-panel";
 
 const PERIOD_OPTIONS: { value: InboxPeriod; label: string }[] = [
   { value: "24h", label: "Últimas 24 h" },
@@ -45,7 +47,17 @@ function formatDeadline(dateStr: string) {
   return dateStr;
 }
 
-function EmailCard({ email }: { email: DigestEmailItem }) {
+function EmailCard({
+  email,
+  slackLinked,
+  onSendToSlack,
+  slackState,
+}: {
+  email: DigestEmailItem;
+  slackLinked: boolean;
+  onSendToSlack: (emailId: string) => void;
+  slackState?: "sending" | "sent" | "error";
+}) {
   const imp = IMPORTANCE_STYLES[email.importance];
 
   return (
@@ -106,27 +118,61 @@ function EmailCard({ email }: { email: DigestEmailItem }) {
         </div>
       )}
 
-      <div className="mt-3 flex items-center justify-between border-t border-zinc-100 pt-2.5 text-xs">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5 text-xs">
         <span className="text-zinc-400">
           Classificado por {email.source === "LLM" ? "Gemini" : "regra"}
         </span>
-        <a
-          href={email.gmailUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="font-medium text-zinc-900 underline underline-offset-2 hover:text-zinc-700"
-        >
-          Abrir no Gmail
-        </a>
+        <div className="flex items-center gap-3">
+          {slackLinked && (
+            <button
+              type="button"
+              onClick={() => onSendToSlack(email.id)}
+              disabled={slackState === "sending"}
+              className={`font-medium transition disabled:opacity-50 ${
+                slackState === "sent"
+                  ? "text-emerald-700"
+                  : slackState === "error"
+                    ? "text-red-700 hover:text-red-800"
+                    : "text-zinc-700 underline underline-offset-2 hover:text-zinc-900"
+              }`}
+            >
+              {slackState === "sending"
+                ? "Enviando ao Slack..."
+                : slackState === "sent"
+                  ? "Enviado ao Slack ✓"
+                  : slackState === "error"
+                    ? "Falha — tentar novamente"
+                    : "Enviar ao Slack"}
+            </button>
+          )}
+          <a
+            href={email.gmailUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-zinc-900 underline underline-offset-2 hover:text-zinc-700"
+          >
+            Abrir no Gmail
+          </a>
+        </div>
       </div>
     </li>
   );
 }
 
-export function EmailListClient() {
+export function EmailListClient({
+  initialSlackStatus,
+  slackNotice,
+}: {
+  initialSlackStatus: SlackStatus;
+  slackNotice?: string | null;
+}) {
   const [period, setPeriod] = useState<InboxPeriod>("24h");
   const [refreshTick, setRefreshTick] = useState(0);
   const [showLow, setShowLow] = useState(false);
+  const [slackStatus, setSlackStatus] = useState<SlackStatus>(initialSlackStatus);
+  const [emailSlackState, setEmailSlackState] = useState<
+    Record<string, "sending" | "sent" | "error">
+  >({});
   const [result, setResult] = useState<{
     key: string;
     data: DigestResponse | null;
@@ -182,12 +228,42 @@ export function EmailListClient() {
 
   const triggerRefresh = () => setRefreshTick((n) => n + 1);
 
+  async function handleSendEmailToSlack(emailId: string) {
+    setEmailSlackState((prev) => ({ ...prev, [emailId]: "sending" }));
+    try {
+      const res = await fetch("/api/slack/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "email", emailId }),
+      });
+      const body = (await res.json()) as { ok?: boolean; sentAt?: string };
+      if (!res.ok) {
+        setEmailSlackState((prev) => ({ ...prev, [emailId]: "error" }));
+        return;
+      }
+      setEmailSlackState((prev) => ({ ...prev, [emailId]: "sent" }));
+      if (body.sentAt) {
+        setSlackStatus((prev) => ({ ...prev, lastSentAt: body.sentAt ?? prev.lastSentAt }));
+      }
+    } catch {
+      setEmailSlackState((prev) => ({ ...prev, [emailId]: "error" }));
+    }
+  }
+
   const prioritizedEmails =
     data?.emails.filter((e) => e.importance === "ALTA" || e.importance === "MEDIA") ?? [];
   const lowEmails = data?.emails.filter((e) => e.importance === "BAIXA") ?? [];
 
   return (
     <div className="space-y-6">
+      <SlackPanel
+        status={slackStatus}
+        period={period}
+        digestReady={Boolean(data && !loading && !error)}
+        onStatusChange={setSlackStatus}
+        oauthNotice={slackNotice}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           {PERIOD_OPTIONS.map((opt) => (
@@ -356,7 +432,13 @@ export function EmailListClient() {
                   </h2>
                   <ul className="space-y-3">
                     {prioritizedEmails.map((email) => (
-                      <EmailCard key={email.id} email={email} />
+                      <EmailCard
+                        key={email.id}
+                        email={email}
+                        slackLinked={slackStatus.linked}
+                        onSendToSlack={(id) => void handleSendEmailToSlack(id)}
+                        slackState={emailSlackState[email.id]}
+                      />
                     ))}
                   </ul>
                 </section>
@@ -378,7 +460,13 @@ export function EmailListClient() {
                   {showLow && (
                     <ul className="space-y-3">
                       {lowEmails.map((email) => (
-                        <EmailCard key={email.id} email={email} />
+                        <EmailCard
+                          key={email.id}
+                          email={email}
+                          slackLinked={slackStatus.linked}
+                          onSendToSlack={(id) => void handleSendEmailToSlack(id)}
+                          slackState={emailSlackState[email.id]}
+                        />
                       ))}
                     </ul>
                   )}

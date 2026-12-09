@@ -31,6 +31,7 @@ model User {
   feedbacks        Feedback[]
   googleCredential UserGoogleCredential?
   apiKeys          UserApiKey[]
+  slackIntegration SlackIntegration?
 }
 
 /// Tokens OAuth do Google (criptografados com TOKEN_ENCRYPTION_KEY)
@@ -128,4 +129,18 @@ model UserApiKey {
   user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider])
+}
+
+/// Integra\u00e7\u00e3o com Slack (Webhook ou OAuth incoming-webhook), URL criptografada com AES-256-GCM
+model SlackIntegration {
+  userId              String    @id
+  encryptedWebhookUrl String
+  teamName            String?
+  channelName         String?
+  // WEBHOOK | OAUTH
+  mode                String    @default("WEBHOOK")
+  lastSentAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

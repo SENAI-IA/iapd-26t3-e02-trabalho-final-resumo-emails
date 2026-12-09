@@ -3,13 +3,29 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { EmailListClient } from "@/components/email-list-client";
 import { getCurrentUser } from "@/lib/session";
+import { getSlackStatus } from "@/lib/slack";
 
-async function DashboardContent() {
+const SLACK_NOTICES: Record<string, string> = {
+  connected: "Slack conectado com sucesso via OAuth!",
+  denied: "Autorização do Slack cancelada pelo usuário.",
+  invalid_state: "Sessão OAuth do Slack inválida ou expirada. Tente novamente.",
+  oauth_not_configured: "OAuth do Slack não está configurado no .env.local. Use um Incoming Webhook.",
+  error: "Não foi possível concluir a conexão com o Slack. Tente novamente.",
+};
+
+async function DashboardContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ slack?: string }>;
+}) {
   await connection();
   const user = await getCurrentUser();
   if (!user) {
     redirect("/");
   }
+
+  const [slackStatus, params] = await Promise.all([getSlackStatus(user.id), searchParams]);
+  const slackNotice = params.slack ? SLACK_NOTICES[params.slack] ?? null : null;
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 py-8">
@@ -32,13 +48,17 @@ async function DashboardContent() {
       </header>
 
       <section className="mt-6 flex-1">
-        <EmailListClient />
+        <EmailListClient initialSlackStatus={slackStatus} slackNotice={slackNotice} />
       </section>
     </div>
   );
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ slack?: string }>;
+}) {
   return (
     <Suspense
       fallback={
@@ -52,7 +72,7 @@ export default function DashboardPage() {
         </div>
       }
     >
-      <DashboardContent />
+      <DashboardContent searchParams={searchParams} />
     </Suspense>
   );
 }
