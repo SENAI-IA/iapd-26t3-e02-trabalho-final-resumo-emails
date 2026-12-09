@@ -4,9 +4,9 @@
 
 | Item | Valor |
 |---|---|
-| Projeto | iapd-26t3-e02-emailhub |
-| Versão do documento | 0.4 (credenciais próprias do Google Cloud + Gemini por usuário no roadmap) |
-| Data | 07/12/2026 |
+| Projeto | iapd-26t3-e02-trabalho-final-resumo-emails (cópia de iapd-26t3-e02-emailhub) |
+| Versão do documento | 0.5 (envio do resumo ao Slack com prévia e confirmação) |
+| Data | 09/12/2026 |
 
 ---
 
@@ -22,6 +22,7 @@ Oferecer um painel único que:
 3. Usa um **LLM** para classificar importância, extrair ações/prazos e gerar resumos.
 4. Exibe um **resumo diário** ("o que importa hoje") e a lista priorizada de e-mails.
 5. **Atualiza automaticamente**, sem o usuário precisar clicar em nada.
+6. **Envia o resumo ao Slack** do usuário quando ele pedir, depois de ver a prévia e confirmar.
 
 ### 1.2.1 Decisões tomadas
 | Tema | Decisão |
@@ -34,11 +35,12 @@ Oferecer um painel único que:
 | Notificações | **Sim** — notificação do navegador quando chegar e-mail de importância Alta. |
 | Contas | **Uma conta Gmail por usuário.** |
 | Credenciais | MVP: **um** projeto Google Cloud (OAuth Client ID/Secret) e **uma** chave Gemini, no `.env.local`. **Futuro:** cada usuário cadastra **as próprias credenciais OAuth do Google Cloud e a própria chave Gemini** (ver seção 14). |
+| Slack | **Incoming Webhook de cada pessoa**, sem bot. Envio **só pelo botão**, com prévia e confirmação; nada é enviado automaticamente. MVP: a URL fica no `.env.local` de quem roda o app (`SLACK_WEBHOOK_URL`); **futuro:** cada usuário cadastra a sua em Configurações (seção 14). |
 
 ### 1.3 Escopo
-**Dentro do escopo (MVP):** login Google, leitura da caixa de entrada, classificação de importância, resumo por e-mail, resumo geral do período, extração de ações/prazos, filtros, link para abrir o e-mail no Gmail.
+**Dentro do escopo (MVP):** login Google, leitura da caixa de entrada, classificação de importância, resumo por e-mail, resumo geral do período, extração de ações/prazos, filtros, link para abrir o e-mail no Gmail, envio do resumo ao Slack com prévia e confirmação.
 
-**Fora do escopo (MVP):** enviar/responder/apagar e-mails, suporte a outros provedores (Outlook, IMAP), app mobile nativo, múltiplas contas por usuário.
+**Fora do escopo (MVP):** enviar/responder/apagar e-mails, suporte a outros provedores (Outlook, IMAP), app mobile nativo, múltiplas contas por usuário, envio automático ou agendado ao Slack, bot do Slack (botões, comandos, respostas).
 
 ### 1.4 Personas
 - **Profissional ocupado** — quer saber em 1 minuto o que precisa de resposta hoje.
@@ -70,6 +72,10 @@ Oferecer um painel único que:
 | RF18 | O resumo geral (RF08) é regenerado automaticamente sempre que entrar um novo e-mail de importância Alta ou Média. | Média |
 | RF19 | **Notificação do navegador:** quando um novo e-mail for classificado como **Alta**, exibir notificação nativa (título = remetente, corpo = resumo). Clicar abre o painel no e-mail. Permissão pedida por botão "Ativar notificações" (nunca automaticamente ao abrir). Pode ser desligada em Configurações. | Alta |
 | RF20 | Cada usuário vincula **uma única conta Gmail**; vincular outra conta substitui a anterior (após confirmação) e apaga os dados da antiga. | Média |
+| RF21 | **Prévia do resumo para o Slack:** no painel, o botão "Enviar ao Slack" monta a mensagem do período selecionado e a exibe **exatamente como será enviada**, com os botões "Confirmar envio" e "Cancelar". Nada é enviado antes da confirmação. | Alta |
+| RF22 | **Conteúdo da mensagem:** título com o período e a data/hora de geração; até 5 bullets do resumo geral (RF08); contadores total/alta/média/baixa; até 5 itens de ação com prazo, ordenados por data; até 10 e-mails de importância **Alta**, cada um com assunto (link "Abrir no Gmail"), remetente e resumo. E-mails de importância Média e Baixa entram só nos contadores. Sem e-mails no período, a mensagem diz "Nenhum e-mail importante no período". | Alta |
+| RF23 | **Envio confirmado:** ao confirmar, o servidor envia ao Slack **o mesmo conteúdo da prévia**, numa única tentativa. A prévia vale por 10 minutos; depois disso, ou se o período mudar, é preciso gerar outra. Sucesso exibe "Resumo enviado ao Slack"; falha exibe uma mensagem curta com o motivo ("URL do webhook inválida ou removida", "Slack indisponível, tente de novo") e **nada é reenviado automaticamente**. | Alta |
+| RF24 | **Destino:** a mensagem vai para o Incoming Webhook do usuário. Só são aceitas URLs `https://hooks.slack.com/services/…`. Sem URL configurada (ou com URL inválida), o botão "Enviar ao Slack" fica desabilitado com a dica "Configure o seu webhook do Slack". | Alta |
 
 ### 2.1 Critérios de importância (base para o prompt / regras)
 Considerar **Alta** quando houver:
@@ -95,6 +101,7 @@ Considerar **Baixa** quando: newsletter, promoção, notificação automática d
 | RNF05 — Usabilidade | Interface responsiva (desktop e celular), em português, acessível (WCAG AA básico). |
 | RNF06 — Confiabilidade | Tratar limites da Gmail API (quota/429) com retry exponencial; se o LLM falhar, exibir e-mail sem resumo em vez de quebrar a página. |
 | RNF07 — Manutenibilidade | Código tipado (TypeScript), lint, testes unitários das regras e do parser de e-mail. |
+| RNF08 — Slack | A URL do webhook é um segredo: fica só no servidor, nunca vai ao front-end nem aos logs. O conteúdo enviado ao Slack não é gravado em log. A mensagem respeita os limites do Slack (até 50 blocos; até 3.000 caracteres por bloco de texto), cortando o excesso com "…". Testes unitários da montagem da mensagem, da validação da URL e do envio (com o Slack simulado, sem rede). |
 
 ---
 
@@ -109,6 +116,7 @@ flowchart LR
     BE --> RULES["Motor de regras"]
     RULES --> LLM["LLM (ex.: Gemini API)"]
     BE --> DB[("Banco de dados")]
+    BE --> SLACK["Slack (Incoming Webhook)"]
 ```
 
 ### 4.1 Stack sugerida
@@ -125,6 +133,7 @@ flowchart LR
 | Banco | **SQLite** (arquivo local `prisma/dev.db`) + Prisma — trocar por PostgreSQL só se publicar |
 | Agendamento | **`node-cron`** iniciado em `src/instrumentation.ts` (roda dentro do próprio servidor Next.js a cada 15 min) |
 | Notificações | **Notification API** do navegador, disparada pelo polling do painel |
+| Slack | **Incoming Webhook** chamado com o `fetch` nativo do Node (sem SDK), mensagem em **Block Kit**. A prévia é assinada (HMAC-SHA256 com `SESSION_SECRET`) e traz o `userId`, o período e a validade; o envio só aceita uma prévia íntegra, do próprio usuário e dentro da validade |
 | Execução | Local: `npm run dev` (desenvolvimento) ou `npm run build && npm start` |
 
 ### 4.1.1 Estrutura de pastas
@@ -144,8 +153,11 @@ src/
       rules/route.ts
       feedback/route.ts
       account/route.ts
+      slack/preview/route.ts      # monta e assina a prévia da mensagem
+      slack/send/route.ts         # confere a prévia e envia ao webhook
   lib/
-    credentials.ts              # resolve credenciais Google/Gemini (MVP: .env; futuro: por usuário)
+    slack.ts                    # monta a mensagem (Block Kit), valida a URL, assina e envia
+    credentials.ts              # resolve credenciais Google/Gemini/Slack (MVP: .env; futuro: por usuário)
     google-oauth.ts             # createOAuthClient(creds), URL de login, troca de code, refresh
     session.ts                  # iron-session (cookie criptografado)
     gmail.ts                    # cliente Gmail, list/get/history
@@ -274,6 +286,28 @@ Feedback        (id, userId, emailSummaryId, correctedImportance, createdAt)
 | GET/POST/DELETE | `/api/rules` | CRUD de remetentes VIP/Ignorar |
 | POST | `/api/feedback` | Correção de classificação |
 | DELETE | `/api/account` | Revoga token Google e apaga todos os dados |
+| POST | `/api/slack/preview` | Corpo `{ period }`. Monta a mensagem do período (RF22) e devolve `{ blocks, text, token, expiresAt }`. `409` se não houver webhook válido configurado |
+| POST | `/api/slack/send` | Corpo `{ token }`. Confere assinatura, dono e validade; envia ao webhook os `blocks` da prévia (RF23). Respostas: `200` enviado; `410` prévia expirada; `400` prévia inválida; `409` sem webhook; `502` o Slack recusou ou não respondeu |
+
+**Fluxo do envio ao Slack (RF21–RF24):**
+```mermaid
+sequenceDiagram
+    participant U as Usuário
+    participant FE as Painel
+    participant BE as Back-end
+    participant S as Slack (webhook)
+    U->>FE: Clica "Enviar ao Slack"
+    FE->>BE: POST /api/slack/preview {period}
+    BE->>BE: getDigestForUser + monta Block Kit + assina
+    BE-->>FE: blocks + token (10 min)
+    FE-->>U: Prévia exatamente como será enviada
+    U->>FE: Confirmar envio
+    FE->>BE: POST /api/slack/send {token}
+    BE->>BE: Confere assinatura, userId e validade
+    BE->>S: POST (uma tentativa, sem retry)
+    S-->>BE: 200 ou erro
+    BE-->>FE: "Resumo enviado ao Slack" ou motivo da falha
+```
 
 **Exemplo de resposta `/api/digest`:**
 ```json
@@ -346,6 +380,7 @@ Feedback        (id, userId, emailSummaryId, correctedImportance, createdAt)
    - **Card "Ações e prazos"**: lista de itens de ação ordenada por data.
    - **Lista de e-mails**: badge colorido de importância (vermelho/amarelo/cinza), remetente, assunto, resumo, categoria, "Abrir no Gmail", menu (marcar VIP, ignorar, corrigir importância). Seção de Baixa importância recolhida por padrão.
    - Filtros e busca.
+   - Botão **"Enviar ao Slack"** (desabilitado sem webhook) que abre a **prévia** da mensagem, com o aviso "Este resumo vai para o Slack configurado" e os botões "Confirmar envio" e "Cancelar".
 3. **Configurações** — conta Gmail vinculada (trocar/desvincular), remetentes VIP/Ignorados, período padrão, ativar/desativar notificações, apagar dados.
 
 No cabeçalho do painel: indicador de status da sincronização ("Atualizado há 3 min" / "Sincronizando..." / "Erro — reconectar Gmail") e botão "Ativar notificações" enquanto a permissão não tiver sido concedida.
@@ -370,8 +405,10 @@ GEMINI_API_KEY=
 DATABASE_URL=file:./dev.db
 TOKEN_ENCRYPTION_KEY=
 SYNC_INTERVAL_CRON=*/15 * * * *
+SLACK_WEBHOOK_URL=
 ```
 6. Gerar a chave do Gemini em **Google AI Studio** (aistudio.google.com) e colocar em `GEMINI_API_KEY`.
+   - **Opcional, para o Slack:** em api.slack.com/apps, crie um app (ou use um existente), ative **Incoming Webhooks**, clique em **Add New Webhook** e escolha onde o resumo deve chegar (de preferência um canal privado seu). Cole a URL gerada em `SLACK_WEBHOOK_URL`.
 7. Rodar localmente:
 ```
 npm install
@@ -405,6 +442,11 @@ npm run dev
 - [ ] Notificações desativadas em Configurações não são exibidas.
 - [ ] Vincular uma segunda conta Gmail substitui a primeira após confirmação.
 - [ ] Projeto sobe do zero com `npm install`, `npx prisma migrate dev` e `npm run dev`, apenas preenchendo o `.env.local`.
+- [ ] "Enviar ao Slack" mostra a prévia, e o Slack só recebe a mensagem depois de "Confirmar envio"; "Cancelar" não envia nada.
+- [ ] A mensagem que chega ao Slack é idêntica à prévia e segue o conteúdo do RF22, com links "Abrir no Gmail" que levam ao e-mail correto.
+- [ ] Prévia com mais de 10 minutos, alterada ou de outro usuário é recusada sem enviar nada.
+- [ ] Sem `SLACK_WEBHOOK_URL` (ou com URL fora de `https://hooks.slack.com/services/`), o botão fica desabilitado com a dica de configuração.
+- [ ] Falha do Slack mostra o motivo, sem reenvio automático, e nem a URL do webhook nem o conteúdo aparecem no front-end ou nos logs.
 
 ---
 
@@ -414,6 +456,7 @@ npm run dev
 |---|---|
 | 1 | Setup Next.js + TypeScript, Google Cloud, vínculo Gmail (OAuth offline), middleware de acesso, listagem crua dos e-mails |
 | 2 | Parser de e-mail, regras de pré-triagem, integração Gemini (classificação + resumo) |
+| Slack | Envio do resumo ao Slack com prévia e confirmação (RF21–RF24, RNF08): `lib/slack.ts` com testes, rotas `slack/preview` e `slack/send`, botão e prévia no painel. Independe das sprints 3 e 4 |
 | 3 | Sincronização incremental + node-cron local, painel com polling, resumo geral, ações/prazos, filtros |
 | 4 | Notificações do navegador, VIP/Ignorar, feedback, configurações, exclusão de dados, testes, README de execução local |
 | 5 (futuro) | Credenciais próprias por usuário: assistente de configuração, Google Cloud + Gemini criptografados (seção 14) |
@@ -434,6 +477,8 @@ npm run dev
 | Limite gratuito da chave Gemini compartilhada | Pré-triagem por regras; no futuro cada usuário usa a própria chave |
 | Refresh token expira em 7 dias (app em modo Teste) | Tela "Reconectar Gmail"; ou app "Em produção" não verificado para uso pessoal |
 | Configurar Google Cloud é difícil para usuário leigo (futuro) | Assistente passo a passo com prints, botão "copiar URI de redirecionamento" e validação das credenciais |
+| Resumo enviado ao lugar errado do Slack (canal público ou de outra equipe) | Prévia obrigatória com aviso do destino; orientação para usar um canal privado; envio só por confirmação |
+| Vazamento da URL do webhook (quem tem a URL posta no canal) | URL só no servidor (`.env.local`, depois criptografada no banco), fora de logs e do front-end; se vazar, revogar o webhook no painel do Slack |
 
 ---
 
@@ -475,6 +520,7 @@ flowchart TD
 | RF-F06 | Sem chave Gemini válida: continuar sincronizando e exibir só a pré-triagem por regras, com o aviso "Cadastre/atualize sua chave para ativar os resumos". |
 | RF-F07 | Erros por usuário não afetam os demais: `invalid_client`/`invalid_grant` → `syncStatus=ERRO_GOOGLE`; 401/429 do Gemini → `syncStatus=ERRO_CHAVE`. O agendador pula esses usuários até que corrijam. |
 | RF-F08 | Ao apagar a conta: revogar o token no Google e apagar credenciais, chave e todos os dados. |
+| RF-F09 | Em **Configurações → Slack**: cadastrar, trocar ou remover a URL do próprio Incoming Webhook, guardada em `UserApiKey` (`provider = SLACK_WEBHOOK`), criptografada e exibida mascarada. Substitui o `SLACK_WEBHOOK_URL` do `.env.local`. |
 
 ### 14.3 Modelo de dados adicional
 ```
@@ -488,6 +534,7 @@ UserApiKey           (userId, provider[GEMINI], encryptedKey, last4,
 - **Nunca ler `process.env` direto** nas funções de Gmail/Gemini. Tudo passa por `credentials.ts`:
   - `getGoogleCredentials(userId)` → MVP: devolve `GOOGLE_CLIENT_ID/SECRET` do `.env`; futuro: busca e descriptografa do banco.
   - `getGeminiKey(userId)` → MVP: `GEMINI_API_KEY`; futuro: chave do usuário.
+  - `getSlackWebhookUrl(userId)` → MVP: `SLACK_WEBHOOK_URL`; futuro: URL do usuário (RF-F09).
 - `google-oauth.ts` expõe `createOAuthClient(creds)` e `gemini.ts` expõe `createGeminiClient(apiKey)` — recebem as credenciais por parâmetro.
 - Fluxo OAuth próprio (não Auth.js) desde o início, já que o Client ID será dinâmico.
 - O `state` do OAuth carrega o `userId`/e-mail pretendido (assinado), para o callback saber quais credenciais usar na troca do `code`.
