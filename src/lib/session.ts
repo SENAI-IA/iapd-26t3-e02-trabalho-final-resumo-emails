@@ -10,6 +10,7 @@ export type SessionData = {
   userId?: string;
   oauthState?: string;
   oauthCodeVerifier?: string;
+  slackOauthState?: string;
 };
 
 export function getSessionOptions(): SessionOptions {

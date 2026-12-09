@@ -13,7 +13,8 @@ Documentação completa dos requisitos e roadmap: [docs/ESPECIFICACAO.md](docs/E
 - Pré-triagem determinística (`src/lib/rules.ts`) para promoções, redes sociais, newsletters, notificações e listas VIP/Ignorar
 - Integração com **Gemini API** (`gemini-2.5-flash`, saída JSON estruturada) para classificação de importância, resumo por e-mail, extração de ações/prazos e resumo geral (`/api/digest`)
 - Painel priorizado com card "O que importa agora", contadores, "Ações e prazos" e seção de baixa importância recolhida por padrão
-- Testes unitários do parser e das regras (`npm test`)
+- Integração com **Slack (Block Kit)**: vincule via Incoming Webhook (funciona direto em `localhost`) ou OAuth 2.0 e envie o resumo geral do período ou resumos individuais de e-mails para o Slack
+- Testes unitários do parser, das regras e dos blocos Slack Block Kit (`npm test`)
 
 ## Como rodar localmente
 

@@ -10,6 +10,8 @@ const schema = z.object({
     .string()
     .refine((v) => Buffer.from(v, "base64").length === 32, "TOKEN_ENCRYPTION_KEY deve ter 32 bytes em base64"),
   GEMINI_API_KEY: z.string().optional(),
+  SLACK_CLIENT_ID: z.string().optional(),
+  SLACK_CLIENT_SECRET: z.string().optional(),
   DATABASE_URL: z.string().default("file:./prisma/dev.db"),
 });
 
