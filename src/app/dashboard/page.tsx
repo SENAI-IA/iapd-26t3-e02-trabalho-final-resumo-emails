@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { EmailListClient } from "@/components/email-list-client";
@@ -13,6 +14,15 @@ const SLACK_NOTICES: Record<string, string> = {
   error: "Não foi possível concluir a conexão com o Slack. Tente novamente.",
 };
 
+function getInitials(name: string | null, email: string): string {
+  const source = (name?.trim() || email.split("@")[0] || "U").trim();
+  const parts = source.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 async function DashboardContent({
   searchParams,
 }: {
@@ -26,30 +36,98 @@ async function DashboardContent({
 
   const [slackStatus, params] = await Promise.all([getSlackStatus(user.id), searchParams]);
   const slackNotice = params.slack ? SLACK_NOTICES[params.slack] ?? null : null;
+  const initials = getInitials(user.name, user.email);
+  const firstName = user.name?.trim().split(/\s+/)[0] ?? null;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 py-8">
-      <header className="flex flex-col gap-4 border-b border-zinc-200 pb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">EmailHub</h1>
-          <p className="mt-1 text-sm text-zinc-600">
-            Conta vinculada: <span className="font-medium text-zinc-900">{user.email}</span>
-          </p>
-        </div>
+    <div className="dashboard-bg flex min-h-screen flex-col">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <Link href="/dashboard" className="flex items-center gap-3 group">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 via-indigo-950 to-indigo-800 text-white shadow-sm ring-1 ring-indigo-500/20 transition group-hover:scale-[1.03]">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                className="h-5 w-5"
+                aria-hidden="true"
+              >
+                <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                <path d="m4.5 7 7.5 5.5L19.5 7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-base font-semibold tracking-tight text-slate-900">
+                EmailHub
+              </span>
+              <span className="hidden rounded-full border border-indigo-200/80 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 sm:inline-flex">
+                AI Inbox
+              </span>
+            </div>
+          </Link>
 
-        <form action="/api/auth/logout" method="POST">
-          <button
-            type="submit"
-            className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100"
-          >
-            Sair
-          </button>
-        </form>
+          <div className="flex items-center gap-3">
+            <div className="hidden items-center gap-2.5 rounded-full border border-slate-200/90 bg-slate-50/80 py-1 pl-1.5 pr-3.5 sm:flex">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-sky-500 text-xs font-semibold text-white shadow-xs">
+                {initials}
+              </span>
+              <div className="flex flex-col leading-tight">
+                {user.name && (
+                  <span className="max-w-[160px] truncate text-xs font-medium text-slate-900">
+                    {user.name}
+                  </span>
+                )}
+                <span className="max-w-[200px] truncate text-[11px] text-slate-500">
+                  {user.email}
+                </span>
+              </div>
+              <span
+                title="Gmail conectado (somente leitura)"
+                className="ml-1 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20"
+              />
+            </div>
+
+            <form action="/api/auth/logout" method="POST">
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  className="h-3.5 w-3.5"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <polyline
+                    points="16 17 21 12 16 7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <line x1="21" y1="12" x2="9" y2="12" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Sair
+              </button>
+            </form>
+          </div>
+        </div>
       </header>
 
-      <section className="mt-6 flex-1">
-        <EmailListClient initialSlackStatus={slackStatus} slackNotice={slackNotice} />
-      </section>
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-7 sm:px-6 sm:py-8">
+        <EmailListClient
+          initialSlackStatus={slackStatus}
+          slackNotice={slackNotice}
+          userFirstName={firstName}
+          userEmail={user.email}
+        />
+      </main>
     </div>
   );
 }
@@ -62,12 +140,25 @@ export default function DashboardPage({
   return (
     <Suspense
       fallback={
-        <div className="mx-auto w-full max-w-5xl px-6 py-8">
-          <div className="h-8 w-40 animate-pulse rounded bg-zinc-200" />
-          <div className="mt-6 space-y-3">
-            <div className="h-20 animate-pulse rounded-xl bg-zinc-200" />
-            <div className="h-20 animate-pulse rounded-xl bg-zinc-200" />
-            <div className="h-20 animate-pulse rounded-xl bg-zinc-200" />
+        <div className="dashboard-bg min-h-screen">
+          <div className="h-16 border-b border-slate-200/80 bg-white/80" />
+          <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+            <div className="flex items-center justify-between">
+              <div className="space-y-2">
+                <div className="h-7 w-52 animate-pulse rounded-lg bg-slate-200/80" />
+                <div className="h-4 w-72 animate-pulse rounded bg-slate-200/60" />
+              </div>
+              <div className="h-10 w-64 animate-pulse rounded-xl bg-slate-200/80" />
+            </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-24 animate-pulse rounded-2xl bg-white/90 shadow-xs" />
+              ))}
+            </div>
+            <div className="grid gap-5 lg:grid-cols-12">
+              <div className="h-48 animate-pulse rounded-2xl bg-white/90 shadow-xs lg:col-span-7" />
+              <div className="h-48 animate-pulse rounded-2xl bg-white/90 shadow-xs lg:col-span-5" />
+            </div>
           </div>
         </div>
       }

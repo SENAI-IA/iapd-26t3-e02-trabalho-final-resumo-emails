@@ -31,6 +31,29 @@ function formatDate(iso: string) {
   }
 }
 
+export function SlackIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M6.5 15a2 2 0 1 1-2-2h2v2Zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5Z"
+        fill="#E01E5A"
+      />
+      <path
+        d="M9.5 6.5a2 2 0 1 1 2-2v2h-2Zm0 1a2 2 0 1 1 0 4h-5a2 2 0 1 1 0-4h5Z"
+        fill="#36C5F0"
+      />
+      <path
+        d="M17.5 9.5a2 2 0 1 1 2 2h-2v-2Zm-1 0a2 2 0 1 1-4 0v-5a2 2 0 1 1 4 0v5Z"
+        fill="#2EB67D"
+      />
+      <path
+        d="M14.5 17.5a2 2 0 1 1-2 2v-2h2Zm0-1a2 2 0 1 1 0-4h5a2 2 0 1 1 0 4h-5Z"
+        fill="#ECB22E"
+      />
+    </svg>
+  );
+}
+
 export function SlackPanel({
   status,
   period,
@@ -161,45 +184,51 @@ export function SlackPanel({
   const destinationLabel = [status.teamName, status.channelName].filter(Boolean).join(" · ");
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs">
+    <section className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-xs backdrop-blur-xs transition">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-              status.linked
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                : "border-zinc-200 bg-zinc-100 text-zinc-700"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                status.linked ? "bg-emerald-500" : "bg-zinc-400"
-              }`}
-            />
-            {status.linked ? "Slack vinculado" : "Slack não vinculado"}
-          </span>
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-slate-50 shadow-2xs">
+            <SlackIcon className="h-5 w-5" />
+          </div>
 
-          {status.linked ? (
-            <span className="text-xs text-zinc-600">
-              {destinationLabel ? (
-                <>
-                  Destino: <span className="font-medium text-zinc-900">{destinationLabel}</span>
-                </>
-              ) : (
-                "Incoming Webhook ativo"
-              )}
-              {status.lastSentAt && (
-                <span className="text-zinc-400">
-                  {" "}
-                  · Último envio às {formatDate(status.lastSentAt)}
-                </span>
-              )}
-            </span>
-          ) : (
-            <span className="text-xs text-zinc-500">
-              Vincule seu Slack para enviar resumos dos e-mails formatados com Block Kit.
-            </span>
-          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">Integração com Slack</h2>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                  status.linked
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : "border-slate-200 bg-slate-100 text-slate-600"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    status.linked ? "bg-emerald-500" : "bg-slate-400"
+                  }`}
+                />
+                {status.linked ? "Conectado" : "Não vinculado"}
+              </span>
+            </div>
+
+            {status.linked ? (
+              <p className="mt-0.5 text-xs text-slate-500">
+                {destinationLabel ? (
+                  <>
+                    Canal <span className="font-medium text-slate-800">{destinationLabel}</span>
+                  </>
+                ) : (
+                  "Incoming Webhook ativo"
+                )}
+                {status.lastSentAt && (
+                  <span> · Último envio às {formatDate(status.lastSentAt)}</span>
+                )}
+              </p>
+            ) : (
+              <p className="mt-0.5 text-xs text-slate-500">
+                Envie o resumo geral e e-mails prioritários para o Slack formatados com Block Kit.
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -209,17 +238,31 @@ export function SlackPanel({
                 type="button"
                 onClick={() => void handleSend("digest")}
                 disabled={busyAction !== null || !digestReady}
-                className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="h-3.5 w-3.5"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
                 {busyAction === "digest"
                   ? "Enviando resumo..."
-                  : `Enviar resumo (${PERIOD_SHORT[period]}) ao Slack`}
+                  : `Enviar resumo (${PERIOD_SHORT[period]})`}
               </button>
               <button
                 type="button"
                 onClick={() => void handleSend("test")}
                 disabled={busyAction !== null}
-                className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
               >
                 {busyAction === "test" ? "Testando..." : "Testar"}
               </button>
@@ -227,7 +270,7 @@ export function SlackPanel({
                 type="button"
                 onClick={() => void handleUnlink()}
                 disabled={busyAction !== null}
-                className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                className="rounded-xl border border-transparent px-2.5 py-2 text-xs font-medium text-rose-600 transition hover:border-rose-200 hover:bg-rose-50 disabled:opacity-50"
               >
                 {busyAction === "unlink" ? "Desvinculando..." : "Desvincular"}
               </button>
@@ -237,9 +280,10 @@ export function SlackPanel({
               {status.oauthConfigured && (
                 <a
                   href="/api/slack/oauth/start"
-                  className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-slate-800"
                 >
-                  Conectar com Slack (OAuth)
+                  <SlackIcon className="h-3.5 w-3.5" />
+                  Conectar com Slack
                 </a>
               )}
               <button
@@ -248,10 +292,10 @@ export function SlackPanel({
                   setFormOpen((prev) => !prev);
                   setFeedback(null);
                 }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
                   status.oauthConfigured
-                    ? "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
-                    : "bg-zinc-900 text-white hover:bg-zinc-800"
+                    ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    : "bg-slate-900 text-white shadow-xs hover:bg-slate-800"
                 }`}
               >
                 {formOpen ? "Fechar" : "Vincular Slack"}
@@ -264,7 +308,7 @@ export function SlackPanel({
       {oauthNotice && !feedback && (
         <div
           role="status"
-          className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900"
+          className="mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-medium text-sky-900"
         >
           {oauthNotice}
         </div>
@@ -273,9 +317,9 @@ export function SlackPanel({
       {feedback && (
         <div
           role={feedback.type === "error" ? "alert" : "status"}
-          className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+          className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
             feedback.type === "error"
-              ? "border-red-200 bg-red-50 text-red-800"
+              ? "border-rose-200 bg-rose-50 text-rose-800"
               : "border-emerald-200 bg-emerald-50 text-emerald-800"
           }`}
         >
@@ -286,30 +330,30 @@ export function SlackPanel({
       {!status.linked && formOpen && (
         <form
           onSubmit={(e) => void handleLink(e)}
-          className="mt-4 space-y-3 border-t border-zinc-100 pt-4"
+          className="mt-4 space-y-3.5 border-t border-slate-100 pt-4"
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-zinc-800">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-800">
               Vincular via Incoming Webhook do Slack
             </p>
             <button
               type="button"
               onClick={() => setShowHelp((prev) => !prev)}
-              className="text-xs font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-900"
+              className="text-xs font-medium text-indigo-600 transition hover:text-indigo-700 hover:underline"
             >
               {showHelp ? "Ocultar passo a passo" : "Como obter a URL?"}
             </button>
           </div>
 
           {showHelp && (
-            <ol className="list-decimal space-y-1 rounded-lg bg-zinc-50 px-6 py-3 text-xs text-zinc-700">
+            <ol className="list-decimal space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/90 px-6 py-3.5 text-xs leading-relaxed text-slate-700">
               <li>
                 Acesse{" "}
                 <a
                   href="https://api.slack.com/apps"
                   target="_blank"
                   rel="noreferrer"
-                  className="font-medium text-zinc-900 underline"
+                  className="font-semibold text-indigo-600 underline underline-offset-2"
                 >
                   api.slack.com/apps
                 </a>{" "}
@@ -325,44 +369,47 @@ export function SlackPanel({
               </li>
               <li>
                 Copie a <strong>Webhook URL</strong> (começa com{" "}
-                <code>https://hooks.slack.com/services/...</code>) e cole abaixo.
+                <code className="rounded bg-white px-1.5 py-0.5 text-[11px] text-slate-800">
+                  https://hooks.slack.com/services/...
+                </code>
+                ) e cole abaixo.
               </li>
             </ol>
           )}
 
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="block sm:col-span-2">
-              <span className="text-xs font-medium text-zinc-700">Webhook URL do Slack *</span>
+              <span className="text-xs font-medium text-slate-700">Webhook URL do Slack *</span>
               <input
                 type="url"
                 required
                 value={webhookUrl}
                 onChange={(e) => setWebhookUrl(e.target.value)}
                 placeholder="https://hooks.slack.com/services/WORKSPACE/CANAL/TOKEN"
-                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
               />
             </label>
 
             <label className="block">
-              <span className="text-xs font-medium text-zinc-700">Canal (opcional)</span>
+              <span className="text-xs font-medium text-slate-700">Canal (opcional)</span>
               <input
                 type="text"
                 value={channelName}
                 onChange={(e) => setChannelName(e.target.value)}
                 placeholder="#resumo-emails"
                 maxLength={80}
-                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
               />
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-2 text-xs text-zinc-600">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
               <input
                 type="checkbox"
                 checked={sendTestOnLink}
                 onChange={(e) => setSendTestOnLink(e.target.checked)}
-                className="rounded border-zinc-300"
+                className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
               />
               Enviar mensagem de teste ao vincular
             </label>
@@ -370,7 +417,7 @@ export function SlackPanel({
             <button
               type="submit"
               disabled={busyAction === "link"}
-              className="rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
             >
               {busyAction === "link" ? "Validando e salvando..." : "Salvar e vincular"}
             </button>
