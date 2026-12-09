@@ -10,6 +10,7 @@ function createClient() {
 }
 
 /** Inst\u00e2ncia \u00fanica do Prisma (reaproveitada entre recargas do `next dev`). */
-export const db = globalForPrisma.prisma ?? createClient();
+const existing = globalForPrisma.prisma;
+export const db = existing && "slackIntegration" in existing ? existing : createClient();
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
