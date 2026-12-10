@@ -89,11 +89,11 @@ export function createGeminiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({ apiKey });
 }
 
-function escapeXmlTags(text: string): string {
+export function escapeXmlTags(text: string): string {
   return text.replace(/<\/?email\b[^>]*>/gi, "[email]");
 }
 
-function formatBatchPrompt(
+export function formatBatchPrompt(
   emails: ParsedEmail[],
   nowIso: string,
   vipEmails: ReadonlySet<string>,
@@ -163,12 +163,12 @@ async function classifySingleBatch(
 export async function classifyEmailsBatch(
   apiKey: string,
   emails: ParsedEmail[],
-  options: { vipEmails: ReadonlySet<string>; now?: Date },
+  options: { vipEmails: ReadonlySet<string>; now?: Date; client?: GoogleGenAI },
 ): Promise<Map<string, GeminiClassification>> {
   const result = new Map<string, GeminiClassification>();
   if (emails.length === 0) return result;
 
-  const client = createGeminiClient(apiKey);
+  const client = options.client ?? createGeminiClient(apiKey);
   const nowIso = (options.now ?? new Date()).toISOString();
 
   for (let i = 0; i < emails.length; i += BATCH_SIZE) {
@@ -194,10 +194,11 @@ export type OverviewEmailInput = {
 export async function generateOverview(
   apiKey: string,
   importantEmails: OverviewEmailInput[],
+  options?: { client?: GoogleGenAI },
 ): Promise<string[]> {
   if (importantEmails.length === 0) return [];
 
-  const client = createGeminiClient(apiKey);
+  const client = options?.client ?? createGeminiClient(apiKey);
   const lines = importantEmails.slice(0, 25).map(
     (e, idx) =>
       `${idx + 1}. [${e.importance}] ${escapeXmlTags(e.from)} — ${escapeXmlTags(e.subject)}: ${escapeXmlTags(e.summary)}${
