@@ -5,6 +5,8 @@ import type { DigestEmailItem, DigestResponse } from "@/lib/digest";
 import type { InboxPeriod } from "@/lib/gmail";
 import type { Category, Importance } from "@/lib/rules";
 import type { SlackStatus } from "@/lib/slack";
+import type { ImportanceSlugItem } from "@/lib/slug-utils";
+import { ImportanceSlugsModal, SettingsIcon } from "./importance-slugs-modal";
 import { SlackIcon, SlackPanel } from "./slack-panel";
 
 type QuickFilter = "ALL" | "ALTA" | "MEDIA" | "ACTIONS";
@@ -299,21 +301,26 @@ function EmailCard({
 
 export function EmailListClient({
   initialSlackStatus,
+  initialSlugs,
   slackNotice,
   userFirstName,
   userEmail,
 }: {
   initialSlackStatus: SlackStatus;
+  initialSlugs: ImportanceSlugItem[];
   slackNotice?: string | null;
   userFirstName?: string | null;
   userEmail?: string;
 }) {
   const [period, setPeriod] = useState<InboxPeriod>("24h");
   const [refreshTick, setRefreshTick] = useState(0);
+  const [reclassifyNext, setReclassifyNext] = useState(false);
   const [showLow, setShowLow] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [slackStatus, setSlackStatus] = useState<SlackStatus>(initialSlackStatus);
+  const [slugs, setSlugs] = useState<ImportanceSlugItem[]>(initialSlugs);
+  const [slugsModalOpen, setSlugsModalOpen] = useState(false);
   const [emailSlackState, setEmailSlackState] = useState<
     Record<string, "sending" | "sent" | "error">
   >({});
@@ -323,7 +330,7 @@ export function EmailListClient({
     error: { message: string; revoked?: boolean } | null;
   } | null>(null);
 
-  const requestKey = `${period}:${refreshTick}`;
+  const requestKey = `${period}:${refreshTick}:${reclassifyNext ? "1" : "0"}`;
   const loading = result?.key !== requestKey;
   const data = loading ? null : result.data;
   const error = loading ? null : result.error;
@@ -333,7 +340,10 @@ export function EmailListClient({
 
     async function fetchDigest() {
       try {
-        const res = await fetch(`/api/digest?period=${period}`, {
+        const query = reclassifyNext
+          ? `/api/digest?period=${period}&reclassify=true`
+          : `/api/digest?period=${period}`;
+        const res = await fetch(query, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -368,9 +378,17 @@ export function EmailListClient({
 
     void fetchDigest();
     return () => controller.abort();
-  }, [period, requestKey]);
+  }, [period, requestKey, reclassifyNext]);
 
-  const triggerRefresh = () => setRefreshTick((n) => n + 1);
+  const triggerRefresh = () => {
+    setReclassifyNext(false);
+    setRefreshTick((n) => n + 1);
+  };
+
+  const triggerReclassify = () => {
+    setReclassifyNext(true);
+    setRefreshTick((n) => n + 1);
+  };
 
   async function handleSendEmailToSlack(emailId: string) {
     setEmailSlackState((prev) => ({ ...prev, [emailId]: "sending" }));
@@ -470,7 +488,10 @@ export function EmailListClient({
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => setPeriod(opt.value)}
+                onClick={() => {
+                  setReclassifyNext(false);
+                  setPeriod(opt.value);
+                }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   period === opt.value
                     ? "bg-white text-slate-900 shadow-xs"
@@ -481,6 +502,20 @@ export function EmailListClient({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setSlugsModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-700"
+          >
+            <SettingsIcon className="h-3.5 w-3.5" />
+            <span>Configurações</span>
+            {slugs.length > 0 && (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-100 px-1.5 text-[10px] font-bold text-indigo-700">
+                {slugs.length}
+              </span>
+            )}
+          </button>
 
           <button
             type="button"
@@ -1051,6 +1086,14 @@ export function EmailListClient({
           )}
         </>
       )}
+
+      <ImportanceSlugsModal
+        open={slugsModalOpen}
+        slugs={slugs}
+        onClose={() => setSlugsModalOpen(false)}
+        onSlugsChange={setSlugs}
+        onReclassify={triggerReclassify}
+      />
     </div>
   );
 }

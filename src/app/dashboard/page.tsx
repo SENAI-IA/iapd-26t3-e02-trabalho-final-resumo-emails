@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { EmailListClient } from "@/components/email-list-client";
+import { listImportanceSlugs } from "@/lib/importance-slugs";
 import { getCurrentUser } from "@/lib/session";
 import { getSlackStatus } from "@/lib/slack";
 
@@ -34,7 +35,11 @@ async function DashboardContent({
     redirect("/");
   }
 
-  const [slackStatus, params] = await Promise.all([getSlackStatus(user.id), searchParams]);
+  const [slackStatus, importanceSlugs, params] = await Promise.all([
+    getSlackStatus(user.id),
+    listImportanceSlugs(user.id),
+    searchParams,
+  ]);
   const slackNotice = params.slack ? SLACK_NOTICES[params.slack] ?? null : null;
   const initials = getInitials(user.name, user.email);
   const firstName = user.name?.trim().split(/\s+/)[0] ?? null;
@@ -123,6 +128,7 @@ async function DashboardContent({
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-7 sm:px-6 sm:py-8">
         <EmailListClient
           initialSlackStatus={slackStatus}
+          initialSlugs={importanceSlugs}
           slackNotice={slackNotice}
           userFirstName={firstName}
           userEmail={user.email}
