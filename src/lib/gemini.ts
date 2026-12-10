@@ -91,11 +91,11 @@ export function createGeminiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({ apiKey });
 }
 
-function escapeXmlTags(text: string): string {
+export function escapeXmlTags(text: string): string {
   return text.replace(/<\/?email\b[^>]*>/gi, "[email]");
 }
 
-function formatBatchPrompt(
+export function formatBatchPrompt(
   emails: ParsedEmail[],
   nowIso: string,
   vipEmails: ReadonlySet<string>,
@@ -179,7 +179,7 @@ export async function classifyEmailsBatch(
   const result = new Map<string, GeminiClassification>();
   if (emails.length === 0) return result;
 
-  const client = createGeminiClient(apiKey);
+  const client = options.client ?? createGeminiClient(apiKey);
   const nowIso = (options.now ?? new Date()).toISOString();
   const slugs = options.importanceSlugs ?? [];
 
@@ -206,10 +206,11 @@ export type OverviewEmailInput = {
 export async function generateOverview(
   apiKey: string,
   importantEmails: OverviewEmailInput[],
+  options?: { client?: GoogleGenAI },
 ): Promise<string[]> {
   if (importantEmails.length === 0) return [];
 
-  const client = createGeminiClient(apiKey);
+  const client = options?.client ?? createGeminiClient(apiKey);
   const lines = importantEmails.slice(0, 25).map(
     (e, idx) =>
       `${idx + 1}. [${e.importance}] ${escapeXmlTags(e.from)} — ${escapeXmlTags(e.subject)}: ${escapeXmlTags(e.summary)}${

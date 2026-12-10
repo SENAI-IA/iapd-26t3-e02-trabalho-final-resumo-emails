@@ -19,15 +19,24 @@ export type Env = z.infer<typeof schema>;
 
 let cached: Env | undefined;
 
+export function parseEnv(raw: Record<string, string | undefined>): Env {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `- ${i.path.join(".")}: ${i.message}`).join("\n");
+    throw new Error(`Configura\u00e7\u00e3o inv\u00e1lida no .env.local:\n${issues}`);
+  }
+  return parsed.data;
+}
+
 /** L\u00ea e valida as vari\u00e1veis de ambiente (lazy, para n\u00e3o quebrar o build). */
 export function env(): Env {
   if (!cached) {
-    const parsed = schema.safeParse(process.env);
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map((i) => `- ${i.path.join(".")}: ${i.message}`).join("\n");
-      throw new Error(`Configura\u00e7\u00e3o inv\u00e1lida no .env.local:\n${issues}`);
-    }
-    cached = parsed.data;
+    cached = parseEnv(process.env);
   }
   return cached;
+}
+
+/** Limpa o cache interno (uso exclusivo em testes). */
+export function resetEnvCache() {
+  cached = undefined;
 }

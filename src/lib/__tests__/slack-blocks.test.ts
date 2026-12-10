@@ -110,4 +110,55 @@ describe("slack-blocks", () => {
     const lastBlock = payload.blocks[payload.blocks.length - 1];
     assert.equal(lastBlock?.type, "context");
   });
+
+  it("gera Block Kit adequado quando o digest não possui e-mails prioritários", () => {
+    const emptyDigest: DigestResponse = {
+      period: "7d",
+      generatedAt: "data-invalida",
+      aiEnabled: false,
+      overview: [],
+      stats: { total: 4, alta: 0, media: 0, baixa: 4 },
+      actionItems: [],
+      emails: [{ ...sampleEmail, importance: "BAIXA", actions: [], deadlines: [] }],
+    };
+
+    const payload = buildDigestSlackBlocks(emptyDigest, "usuario@gmail.com");
+    const serialized = JSON.stringify(payload);
+    assert.match(serialized, /Nenhum e-mail de alta ou média importância/);
+    assert.match(serialized, /Últimos 7 dias/);
+    assert.match(serialized, /data-invalida/);
+  });
+
+  it("escapa mrkdwn em campos dinâmicos e omite bloco de ações quando não há pendências", () => {
+    const cleanEmail: DigestEmailItem = {
+      ...sampleEmail,
+      from: "Atacante <!channel>",
+      subject: "Clique <https://evil.test|aqui> & confirme",
+      summary: "Resumo <@U123>",
+      reason: "",
+      actions: [],
+      deadlines: [],
+      hasAttachments: false,
+    };
+
+    const payload = buildEmailSlackBlocks(cleanEmail, "user@gmail.com");
+    const serialized = JSON.stringify(payload.blocks);
+    assert.ok(!serialized.includes("<!channel>"));
+    assert.ok(!serialized.includes("<@U123>"));
+    assert.ok(serialized.includes("&lt;!channel&gt;"));
+    assert.ok(serialized.includes("&lt;@U123&gt;"));
+    // Sem prazos/ações, não deve criar a seção de prazos/ações
+    assert.ok(!serialized.includes("⏰ *Prazos:*"));
+    assert.ok(!serialized.includes("📌 Ações:"));
+  });
+
+  it("formata prazo YYYY-MM-DD para DD/MM/YYYY e preserva formatos livres", () => {
+    const payload = buildEmailSlackBlocks(
+      { ...sampleEmail, deadlines: ["2026-12-25", "próxima sexta"] },
+      "user@gmail.com",
+    );
+    const serialized = JSON.stringify(payload.blocks);
+    assert.ok(serialized.includes("25/12/2026"));
+    assert.ok(serialized.includes("próxima sexta"));
+  });
 });
