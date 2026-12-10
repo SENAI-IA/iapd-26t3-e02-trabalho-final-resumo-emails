@@ -32,8 +32,16 @@ export function decodeHtmlEntities(text: string): string {
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCodePoint(Number(num)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+    .replace(/&#(\d+);/g, (_, num) => safeFromCodePoint(Number(num)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeFromCodePoint(parseInt(hex, 16)));
+}
+
+// Entidades fora da faixa Unicode (ex.: &#1114112;) fariam String.fromCodePoint lançar RangeError
+// e derrubar o lote inteiro de e-mails; viram U+FFFD (caractere de substituição).
+function safeFromCodePoint(code: number): string {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+    ? String.fromCodePoint(code)
+    : "\uFFFD";
 }
 
 export function stripHtml(html: string): string {
@@ -182,4 +190,28 @@ export function parseGmailMessage(m: gmail_v1.Schema$Message & { id: string }): 
     precedence: getHeader(headers, "Precedence"),
     gmailUrl: `https://mail.google.com/mail/u/0/#inbox/${m.id}`,
   };
+}
+
+/**
+ * Faz o parse de cada mensagem isoladamente: um e-mail malformado é ignorado (e reportado)
+ * em vez de derrubar a sincronização e o digest de todos os outros.
+ */
+export function parseGmailMessagesSafely(
+  messages: (gmail_v1.Schema$Message & { id: string })[],
+  parse: (m: gmail_v1.Schema$Message & { id: string }) => ParsedEmail = parseGmailMessage,
+  onError: (id: string, err: unknown) => void = (id, err) =>
+    console.warn(
+      `[parser] Falha ao interpretar a mensagem ${id}; ignorada:`,
+      err instanceof Error ? err.message : err,
+    ),
+): ParsedEmail[] {
+  const parsed: ParsedEmail[] = [];
+  for (const m of messages) {
+    try {
+      parsed.push(parse(m));
+    } catch (err) {
+      onError(m.id, err);
+    }
+  }
+  return parsed;
 }

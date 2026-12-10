@@ -7,6 +7,7 @@ import {
   buildSlackTestMessage,
   escapeSlackMrkdwn,
   isValidSlackWebhookUrl,
+  truncateMultiline,
 } from "../slack-blocks";
 
 const sampleEmail: DigestEmailItem = {
@@ -152,6 +153,38 @@ describe("slack-blocks", () => {
     assert.ok(!serialized.includes("📌 Ações:"));
   });
 
+  it("escapa prazos fora do formato de data no e-mail individual e no digest", () => {
+    const hostile = { ...sampleEmail, deadlines: ["<!channel>", "2026-12-25"] };
+    const emailPayload = JSON.stringify(buildEmailSlackBlocks(hostile, "user@gmail.com").blocks);
+    assert.ok(!emailPayload.includes("<!channel>"));
+    assert.ok(emailPayload.includes("&lt;!channel&gt;"));
+    assert.ok(emailPayload.includes("25/12/2026"));
+
+    const digest: DigestResponse = {
+      period: "24h",
+      generatedAt: "2026-12-09T20:00:00.000Z",
+      aiEnabled: true,
+      lastSyncedAt: null,
+      syncStatus: "OK",
+      overview: [],
+      stats: { total: 1, alta: 1, media: 0, baixa: 0 },
+      actionItems: [
+        {
+          emailId: hostile.id,
+          from: hostile.from,
+          subject: hostile.subject,
+          text: "Pagar",
+          deadline: "<!here>",
+          gmailUrl: hostile.gmailUrl,
+        },
+      ],
+      emails: [hostile],
+    };
+    const digestPayload = JSON.stringify(buildDigestSlackBlocks(digest, "user@gmail.com").blocks);
+    assert.ok(!digestPayload.includes("<!channel>"));
+    assert.ok(!digestPayload.includes("<!here>"));
+  });
+
   it("formata prazo YYYY-MM-DD para DD/MM/YYYY e preserva formatos livres", () => {
     const payload = buildEmailSlackBlocks(
       { ...sampleEmail, deadlines: ["2026-12-25", "próxima sexta"] },
@@ -160,5 +193,61 @@ describe("slack-blocks", () => {
     const serialized = JSON.stringify(payload.blocks);
     assert.ok(serialized.includes("25/12/2026"));
     assert.ok(serialized.includes("próxima sexta"));
+  });
+
+  it("preserva as quebras de linha das listas e dos cartões de e-mail no digest", () => {
+    const digest: DigestResponse = {
+      period: "24h",
+      generatedAt: "2026-12-10T20:00:00.000Z",
+      aiEnabled: true,
+      lastSyncedAt: null,
+      syncStatus: "OK",
+      overview: ["Pagar fatura", "Enviar relatório"],
+      stats: { total: 1, alta: 1, media: 0, baixa: 0 },
+      actionItems: [
+        { emailId: "a", from: "X", subject: "S", text: "Pagar", deadline: null, gmailUrl: sampleEmail.gmailUrl },
+        { emailId: "b", from: "Y", subject: "S", text: "Enviar", deadline: null, gmailUrl: sampleEmail.gmailUrl },
+      ],
+      emails: [sampleEmail],
+    };
+
+    const texts = buildDigestSlackBlocks(digest, "user@gmail.com").blocks.flatMap((b) =>
+      b.type === "section" && b.text ? [b.text.text] : [],
+    );
+    const overview = texts.find((t) => t.startsWith("*O que importa agora*"));
+    const actions = texts.find((t) => t.startsWith("*📌 Ações e prazos*"));
+    const card = texts.find((t) => t.includes("Fatura #99"));
+
+    assert.equal(overview, "*O que importa agora*\n• Pagar fatura\n• Enviar relatório");
+    assert.equal(actions?.split("\n").length, 3);
+    assert.ok(card && card.split("\n").length >= 3, "cartão deve ter assunto, remetente e resumo em linhas separadas");
+
+    const single = JSON.stringify(buildEmailSlackBlocks(sampleEmail, "user@gmail.com").blocks);
+    assert.ok(single.includes("*Resumo*\\n"));
+    assert.ok(single.includes("\\n\\n_Motivo:"));
+    assert.ok(single.includes("*📌 Ações:*\\n• "));
+  });
+
+  it("mostra o horário de recebimento no fuso de Brasília mesmo com o servidor em UTC", () => {
+    const originalTz = process.env.TZ;
+    process.env.TZ = "UTC";
+    try {
+      const payload = buildEmailSlackBlocks(
+        { ...sampleEmail, receivedAt: "2026-12-10T19:51:00.000Z" },
+        "user@gmail.com",
+      );
+      const serialized = JSON.stringify(payload.blocks);
+      assert.ok(serialized.includes("10/12, 16:51"), "19:51 UTC deve aparecer como 16:51 (UTC-3)");
+      assert.ok(!serialized.includes("19:51"));
+    } finally {
+      if (originalTz === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTz;
+    }
+  });
+
+  it("truncateMultiline corta textos longos sem perder as quebras de linha", () => {
+    assert.equal(truncateMultiline("a   b\n\n\n\nc  ", 100), "a b\n\nc");
+    assert.equal(truncateMultiline("linha1\nlinha2\nlinha3", 10), "linha1\nli…");
+    assert.equal(truncateMultiline("linha1\nlinha2", 8), "linha1…");
   });
 });

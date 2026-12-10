@@ -6,7 +6,7 @@ import {
   isInvalidGrantError,
   markUserUnlinked,
 } from "./google-oauth";
-import { parseGmailMessage, type ParsedEmail } from "./parser";
+import { parseGmailMessagesSafely, type ParsedEmail } from "./parser";
 
 export type InboxPeriod = "24h" | "3d" | "7d";
 
@@ -242,9 +242,9 @@ export async function fetchParsedMessagesByIds(
       }
     });
 
-    return messages
-      .filter((m): m is gmail_v1.Schema$Message & { id: string } => Boolean(m?.id))
-      .map(parseGmailMessage);
+    return parseGmailMessagesSafely(
+      messages.filter((m): m is gmail_v1.Schema$Message & { id: string } => Boolean(m?.id)),
+    );
   } catch (err) {
     if (isInvalidGrantError(err)) {
       await markUserUnlinked(userId);
