@@ -1,4 +1,5 @@
 import type { gmail_v1 } from "@googleapis/gmail";
+import { redactSensitiveData } from "./redact";
 
 export type ParsedEmail = {
   id: string;
@@ -87,10 +88,12 @@ export function cleanEmailBody(rawText: string, maxChars = 2000): string {
     .filter((line) => !line.trimStart().startsWith(">"))
     .map((line) => line.replace(/[ \t]+/g, " ").trim());
 
-  const collapsed = lines
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const collapsed = redactSensitiveData(
+    lines
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim(),
+  );
 
   if (collapsed.length <= maxChars) return collapsed;
   return `${collapsed.slice(0, maxChars).trimEnd()}…`;

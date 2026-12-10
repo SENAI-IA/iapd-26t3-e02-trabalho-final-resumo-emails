@@ -111,4 +111,86 @@ describe("rules", () => {
     );
     assert.equal(res.decided, false);
   });
+
+  it("classifica redefinição de senha localmente como ALTA sem enviar ao LLM nem vazar snippet", () => {
+    const resetPt = applyPreTriageRules(
+      {
+        ...baseEmail,
+        subject: "Redefinição de senha da sua conta",
+        snippet: "Acesse https://app.exemplo.com/reset-password?token=segredo-super-123456 para trocar.",
+        autoSubmitted: "auto-generated",
+      },
+      emptyCtx,
+    );
+    assert.equal(resetPt.decided, true);
+    if (resetPt.decided) {
+      assert.equal(resetPt.importance, "ALTA");
+      assert.equal(resetPt.category, "ACAO");
+      assert.equal(resetPt.source, "REGRA");
+      assert.ok(!resetPt.summary.includes("segredo-super-123456"));
+      assert.ok(!resetPt.summary.includes("reset-password"));
+    }
+
+    const resetEn = applyPreTriageRules(
+      {
+        ...baseEmail,
+        subject: "Reset your password",
+        snippet: "Click https://service.test/auth/reset/abcdef1234567890",
+      },
+      emptyCtx,
+    );
+    assert.equal(resetEn.decided, true);
+    if (resetEn.decided) {
+      assert.equal(resetEn.importance, "ALTA");
+      assert.ok(!resetEn.summary.includes("abcdef1234567890"));
+    }
+  });
+
+  it("classifica códigos 2FA/OTP localmente como BAIXA sem enviar ao LLM nem vazar código", () => {
+    const otpPt = applyPreTriageRules(
+      {
+        ...baseEmail,
+        subject: "482910 é seu código de verificação",
+        snippet: "Use o código 482910 para confirmar seu acesso.",
+      },
+      emptyCtx,
+    );
+    assert.equal(otpPt.decided, true);
+    if (otpPt.decided) {
+      assert.equal(otpPt.importance, "BAIXA");
+      assert.equal(otpPt.category, "NOTIFICACAO");
+      assert.equal(otpPt.source, "REGRA");
+      assert.ok(!otpPt.summary.includes("482910"));
+    }
+
+    const otpEn = applyPreTriageRules(
+      {
+        ...baseEmail,
+        subject: "Your Google verification code",
+        snippet: "G-918273 is your verification code.",
+      },
+      {
+        vipEmails: new Set(["alguem@exemplo.com"]),
+        ignoredEmails: new Set(),
+        importanceSlugs: [{ slug: "google", importance: "ALTA" }],
+      },
+    );
+    assert.equal(otpEn.decided, true);
+    if (otpEn.decided) {
+      assert.equal(otpEn.importance, "ALTA"); // VIP mantém importância ALTA, mas sem enviar ao LLM
+      assert.ok(!otpEn.summary.includes("918273"));
+    }
+  });
+
+  it("mantém envio ao LLM quando assunto é comum e apenas o snippet cita senha", () => {
+    const workEmail = applyPreTriageRules(
+      {
+        ...baseEmail,
+        subject: "Sprint 4 — tarefas de backend",
+        snippet: "Precisamos revisar o fluxo de redefinição de senha até sexta.",
+      },
+      emptyCtx,
+    );
+    assert.equal(workEmail.decided, false);
+  });
 });

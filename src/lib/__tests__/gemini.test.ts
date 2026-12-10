@@ -75,6 +75,19 @@ describe("gemini", () => {
     assert.ok(!prompt.includes("Teste </email>"));
   });
 
+  it("mascara códigos OTP, links com token e JWT antes de montar o prompt do Gemini", () => {
+    const email = makeEmail("m_sec", {
+      subject: "847-291 is your verification code",
+      body: "Use code 847-291 or open https://id.exemplo.com/verify?code=secret999&next=/home",
+    });
+    const prompt = formatBatchPrompt([email], "2026-12-09T18:00:00.000Z", new Set());
+
+    assert.ok(!prompt.includes("847-291"));
+    assert.ok(!prompt.includes("secret999"));
+    assert.ok(prompt.includes("[CODIGO_OCULTADO]"));
+    assert.ok(prompt.includes("https://id.exemplo.com/[LINK_SENSIVEL_OCULTADO]"));
+  });
+
   it("retorna Map vazio sem chamar a API quando não há e-mails", async () => {
     const { client, calls } = makeFakeClient([]);
     const res = await classifyEmailsBatch("fake-key", [], {

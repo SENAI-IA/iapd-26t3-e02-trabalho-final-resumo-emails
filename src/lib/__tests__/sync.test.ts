@@ -245,4 +245,61 @@ describe("sync", () => {
     assert.equal(result.newEmailsCount, 1);
     assert.deepEqual(persistedIds, ["m_pending_ai"]);
   });
+
+  it("não envia e-mails de 2FA ou redefinição de senha ao Gemini e persiste sem vazar segredos", async () => {
+    const llmReceivedIds: string[] = [];
+    const persistedEntries: { id: string; subject: string; snippet: string; summary: string; importance: string }[] = [];
+
+    const { deps } = makeDeps({
+      listInboxMessageIdsSinceHistory: async () => ({
+        expired: false,
+        messageIds: ["m_reset", "m_otp"],
+        historyId: "hist_300",
+      }),
+      fetchParsedMessagesByIds: async () => [
+        makeEmail("m_reset", {
+          subject: "Redefinição de senha",
+          snippet: "Link: https://conta.exemplo.com/reset-password?token=tokenSecreto999",
+          body: "Link: https://conta.exemplo.com/reset-password?token=tokenSecreto999",
+        }),
+        makeEmail("m_otp", {
+          subject: "482910 é seu código de verificação",
+          snippet: "Seu código de verificação é 482910.",
+          body: "Seu código de verificação é 482910.",
+        }),
+      ],
+      classifyEmailsBatch: async (_key, emails) => {
+        llmReceivedIds.push(...emails.map((e) => e.id));
+        return new Map();
+      },
+      upsertEmailSummary: async (_userId, entry) => {
+        persistedEntries.push({
+          id: entry.email.id,
+          subject: entry.email.subject,
+          snippet: entry.email.snippet,
+          summary: entry.summary,
+          importance: entry.importance,
+        });
+      },
+    });
+
+    const result = await syncUserEmails("user_sensitive", { deps });
+
+    assert.deepEqual(llmReceivedIds, []);
+    assert.equal(result.newEmailsCount, 2);
+    assert.equal(result.newImportantCount, 1); // m_reset é ALTA
+    assert.equal(result.overviewRegenerated, true);
+
+    const resetEntry = persistedEntries.find((e) => e.id === "m_reset");
+    const otpEntry = persistedEntries.find((e) => e.id === "m_otp");
+    assert.ok(resetEntry);
+    assert.ok(otpEntry);
+    assert.equal(resetEntry.importance, "ALTA");
+    assert.equal(otpEntry.importance, "BAIXA");
+    assert.ok(!resetEntry.summary.includes("tokenSecreto999"));
+    assert.ok(!resetEntry.snippet.includes("tokenSecreto999"));
+    assert.ok(!otpEntry.subject.includes("482910"));
+    assert.ok(!otpEntry.snippet.includes("482910"));
+    assert.ok(!otpEntry.summary.includes("482910"));
+  });
 });
