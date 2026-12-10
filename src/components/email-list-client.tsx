@@ -1,23 +1,18 @@
 ﻿"use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useDigest } from "@/hooks/use-digest";
+import { useEmailFilters } from "@/hooks/use-email-filters";
+import type { QuickFilter } from "@/hooks/use-email-filters";
 import type { DigestEmailItem } from "@/lib/digest";
 import type { SlackStatus } from "@/lib/slack";
 import type { ImportanceSlugItem } from "@/lib/slug-utils";
-import {
-  CATEGORY_LABELS,
-  PERIOD_OPTIONS,
-  formatDate,
-  formatDeadline,
-  pct,
-} from "@/lib/email-utils";
+import { PERIOD_OPTIONS, formatDate, formatDeadline, pct } from "@/lib/email-utils";
 import { EmailCard } from "./email-card";
 import { ImportanceSlugsModal, SettingsIcon } from "./importance-slugs-modal";
 import { PaginationBar } from "./pagination-bar";
 import { SlackPanel } from "./slack-panel";
 
-type QuickFilter = "ALL" | "ALTA" | "MEDIA" | "ACTIONS" | "BAIXA";
 
 export function EmailListClient({
   initialSlackStatus,
@@ -35,12 +30,18 @@ export function EmailListClient({
   const { period, changePeriod, loading, data, error, triggerRefresh, triggerReclassify } =
     useDigest();
 
-  const [showLow, setShowLow] = useState(false);
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [priPage, setPriPage] = useState(1);
-  const [lowPage, setLowPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const {
+    showLow, setShowLow,
+    quickFilter, setQuickFilter,
+    searchQuery, setSearchQuery,
+    normalizedQuery,
+    priPage, setPriPage,
+    lowPage, setLowPage,
+    pageSize, setPageSize,
+    prioritizedEmails,
+    lowEmails,
+  } = useEmailFilters(data);
+
   const [slackStatus, setSlackStatus] = useState<SlackStatus>(initialSlackStatus);
   const [slugs, setSlugs] = useState<ImportanceSlugItem[]>(initialSlugs);
   const [slugsModalOpen, setSlugsModalOpen] = useState(false);
@@ -48,22 +49,6 @@ export function EmailListClient({
     Record<string, "sending" | "sent" | "error">
   >({});
 
-  useEffect(() => {
-    if (quickFilter === "BAIXA") setShowLow(true);
-    setPriPage(1);
-    setLowPage(1);
-  }, [quickFilter]);
-
-  // Reseta páginas ao mudar a busca
-  useEffect(() => {
-    setPriPage(1);
-    setLowPage(1);
-  }, [searchQuery]);
-  // Reseta páginas ao mudar o tamanho da página
-  useEffect(() => {
-    setPriPage(1);
-    setLowPage(1);
-  }, [pageSize]);
   async function handleSendEmailToSlack(emailId: string) {
     setEmailSlackState((prev) => ({ ...prev, [emailId]: "sending" }));
     try {
@@ -86,39 +71,6 @@ export function EmailListClient({
     }
   }
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const matchesSearch = useMemo(() => {
-    return (email: DigestEmailItem) => {
-      if (!normalizedQuery) return true;
-      return (
-        email.subject.toLowerCase().includes(normalizedQuery) ||
-        email.from.toLowerCase().includes(normalizedQuery) ||
-        email.summary.toLowerCase().includes(normalizedQuery) ||
-        CATEGORY_LABELS[email.category].toLowerCase().includes(normalizedQuery)
-      );
-    };
-  }, [normalizedQuery]);
-
-  const prioritizedEmails = useMemo(() => {
-    if (quickFilter === "BAIXA") return [];
-    const base =
-      data?.emails.filter((e) => e.importance === "ALTA" || e.importance === "MEDIA") ?? [];
-    return base.filter((email) => {
-      if (!matchesSearch(email)) return false;
-      if (quickFilter === "ALTA") return email.importance === "ALTA";
-      if (quickFilter === "MEDIA") return email.importance === "MEDIA";
-      if (quickFilter === "ACTIONS") {
-        return email.actions.length > 0 || email.deadlines.length > 0;
-      }
-      return true;
-    });
-  }, [data, matchesSearch, quickFilter]);
-
-  const lowEmails = useMemo(() => {
-    const base = data?.emails.filter((e) => e.importance === "BAIXA") ?? [];
-    return base.filter(matchesSearch);
-  }, [data, matchesSearch]);
 
   return (
     <div className="space-y-6">
