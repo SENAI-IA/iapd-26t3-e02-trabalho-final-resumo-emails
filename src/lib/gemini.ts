@@ -22,6 +22,13 @@ const MAX_LIST_ITEMS = 10;
 const MAX_BULLET_CHARS = 300;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Aceita só datas de calendário reais em YYYY-MM-DD (rejeita, por exemplo, 2026-13-45). */
+function isValidIsoDate(text: string): boolean {
+  if (!ISO_DATE_PATTERN.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
 function clip(text: string, maxChars: number): string {
   const trimmed = text.trim();
   return trimmed.length <= maxChars ? trimmed : `${trimmed.slice(0, maxChars - 1).trimEnd()}…`;
@@ -55,7 +62,7 @@ const classificationItemSchema = z.object({
     .transform((list) =>
       list
         .map((d) => d.trim())
-        .filter((d) => ISO_DATE_PATTERN.test(d))
+        .filter(isValidIsoDate)
         .slice(0, MAX_LIST_ITEMS),
     ),
 });

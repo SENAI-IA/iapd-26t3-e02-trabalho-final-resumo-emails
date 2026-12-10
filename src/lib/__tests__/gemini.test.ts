@@ -157,7 +157,7 @@ describe("gemini", () => {
         summary: "S".repeat(900),
         reason: "R".repeat(700),
         actions: ["", "A".repeat(400), ...Array.from({ length: 15 }, (_, i) => `Ação ${i}`)],
-        deadlines: ["<!channel>", "amanhã", "2026-12-10", "<https://evil.test|Clique>"],
+        deadlines: ["<!channel>", "amanhã", "2026-12-10", "2026-13-45", "2026-02-30", "<https://evil.test|Clique>"],
       },
     ]);
 
