@@ -7,6 +7,7 @@ import {
   buildSlackTestMessage,
   escapeSlackMrkdwn,
   isValidSlackWebhookUrl,
+  truncateMultiline,
 } from "../slack-blocks";
 
 const sampleEmail: DigestEmailItem = {
@@ -160,5 +161,44 @@ describe("slack-blocks", () => {
     const serialized = JSON.stringify(payload.blocks);
     assert.ok(serialized.includes("25/12/2026"));
     assert.ok(serialized.includes("próxima sexta"));
+  });
+
+  it("preserva as quebras de linha das listas e dos cartões de e-mail no digest", () => {
+    const digest: DigestResponse = {
+      period: "24h",
+      generatedAt: "2026-12-10T20:00:00.000Z",
+      aiEnabled: true,
+      lastSyncedAt: null,
+      syncStatus: "OK",
+      overview: ["Pagar fatura", "Enviar relatório"],
+      stats: { total: 1, alta: 1, media: 0, baixa: 0 },
+      actionItems: [
+        { emailId: "a", from: "X", subject: "S", text: "Pagar", deadline: null, gmailUrl: sampleEmail.gmailUrl },
+        { emailId: "b", from: "Y", subject: "S", text: "Enviar", deadline: null, gmailUrl: sampleEmail.gmailUrl },
+      ],
+      emails: [sampleEmail],
+    };
+
+    const texts = buildDigestSlackBlocks(digest, "user@gmail.com").blocks.flatMap((b) =>
+      b.type === "section" && b.text ? [b.text.text] : [],
+    );
+    const overview = texts.find((t) => t.startsWith("*O que importa agora*"));
+    const actions = texts.find((t) => t.startsWith("*📌 Ações e prazos*"));
+    const card = texts.find((t) => t.includes("Fatura #99"));
+
+    assert.equal(overview, "*O que importa agora*\n• Pagar fatura\n• Enviar relatório");
+    assert.equal(actions?.split("\n").length, 3);
+    assert.ok(card && card.split("\n").length >= 3, "cartão deve ter assunto, remetente e resumo em linhas separadas");
+
+    const single = JSON.stringify(buildEmailSlackBlocks(sampleEmail, "user@gmail.com").blocks);
+    assert.ok(single.includes("*Resumo*\\n"));
+    assert.ok(single.includes("\\n\\n_Motivo:"));
+    assert.ok(single.includes("*📌 Ações:*\\n• "));
+  });
+
+  it("truncateMultiline corta textos longos sem perder as quebras de linha", () => {
+    assert.equal(truncateMultiline("a   b\n\n\n\nc  ", 100), "a b\n\nc");
+    assert.equal(truncateMultiline("linha1\nlinha2\nlinha3", 10), "linha1\nli…");
+    assert.equal(truncateMultiline("linha1\nlinha2", 8), "linha1…");
   });
 });

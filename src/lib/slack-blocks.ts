@@ -100,6 +100,21 @@ export function truncateText(text: string, maxLen: number): string {
   return `${clean.slice(0, Math.max(0, maxLen - 1))}…`;
 }
 
+/**
+ * Como truncateText, mas para blocos mrkdwn de várias linhas: normaliza espaços dentro de
+ * cada linha e mantém as quebras (no máximo uma linha em branco seguida), para que listas
+ * e cartões não virem um parágrafo corrido no Slack.
+ */
+export function truncateMultiline(text: string, maxLen: number): string {
+  const clean = text
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+}
+
 function formatDatePtBr(iso: string): string {
   try {
     return new Intl.DateTimeFormat("pt-BR", {
@@ -202,7 +217,7 @@ export function buildDigestSlackBlocks(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: truncateText(`*O que importa agora*\n${overviewLines}`, MAX_SECTION_CHARS),
+        text: truncateMultiline(`*O que importa agora*\n${overviewLines}`, MAX_SECTION_CHARS),
       },
     });
   } else {
@@ -230,7 +245,7 @@ export function buildDigestSlackBlocks(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: truncateText(`*📌 Ações e prazos*\n${actionLines}`, MAX_SECTION_CHARS),
+        text: truncateMultiline(`*📌 Ações e prazos*\n${actionLines}`, MAX_SECTION_CHARS),
       },
     });
   }
@@ -271,7 +286,7 @@ export function buildDigestSlackBlocks(
         type: "section",
         text: {
           type: "mrkdwn",
-          text: truncateText(lines.join("\n"), MAX_SECTION_CHARS),
+          text: truncateMultiline(lines.join("\n"), MAX_SECTION_CHARS),
         },
         accessory: {
           type: "button",
@@ -346,7 +361,7 @@ export function buildEmailSlackBlocks(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: truncateText(
+        text: truncateMultiline(
           `*Resumo*\n${escapeSlackMrkdwn(email.summary)}${
             email.reason ? `\n\n_Motivo: ${escapeSlackMrkdwn(email.reason)}_` : ""
           }`,
@@ -370,7 +385,7 @@ export function buildEmailSlackBlocks(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: truncateText(details.join("\n"), MAX_SECTION_CHARS),
+        text: truncateMultiline(details.join("\n"), MAX_SECTION_CHARS),
       },
     });
   }
