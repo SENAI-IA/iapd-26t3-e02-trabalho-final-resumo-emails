@@ -1,8 +1,8 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { DigestEmailItem, DigestResponse } from "@/lib/digest";
-import type { InboxPeriod } from "@/lib/gmail";
+import { useDigest } from "@/hooks/use-digest";
+import type { DigestEmailItem } from "@/lib/digest";
 import type { SlackStatus } from "@/lib/slack";
 import type { ImportanceSlugItem } from "@/lib/slug-utils";
 import {
@@ -32,9 +32,9 @@ export function EmailListClient({
   userFirstName?: string | null;
   userEmail?: string;
 }) {
-  const [period, setPeriod] = useState<InboxPeriod>("24h");
-  const [refreshTick, setRefreshTick] = useState(0);
-  const [reclassifyNext, setReclassifyNext] = useState(false);
+  const { period, changePeriod, loading, data, error, triggerRefresh, triggerReclassify } =
+    useDigest();
+
   const [showLow, setShowLow] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -47,68 +47,7 @@ export function EmailListClient({
   const [emailSlackState, setEmailSlackState] = useState<
     Record<string, "sending" | "sent" | "error">
   >({});
-  const [result, setResult] = useState<{
-    key: string;
-    data: DigestResponse | null;
-    error: { message: string; revoked?: boolean } | null;
-  } | null>(null);
 
-  const requestKey = `${period}:${refreshTick}:${reclassifyNext ? "1" : "0"}`;
-  const loading = result?.key !== requestKey;
-  const data = loading ? null : result.data;
-  const error = loading ? null : result.error;
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function fetchDigest() {
-      try {
-        const query = reclassifyNext
-          ? `/api/digest?period=${period}&reclassify=true`
-          : `/api/digest?period=${period}`;
-        const res = await fetch(query, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const body = (await res.json()) as DigestResponse & { error?: string; code?: string };
-
-        if (controller.signal.aborted) return;
-
-        if (!res.ok) {
-          setResult({
-            key: requestKey,
-            data: null,
-            error: {
-              message: body.error ?? "Erro ao carregar resumo dos e-mails.",
-              revoked: res.status === 401 || body.code === "GMAIL_REVOKED",
-            },
-          });
-          return;
-        }
-
-        setResult({ key: requestKey, data: body, error: null });
-      } catch (err) {
-        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
-          return;
-        }
-        setResult({
-          key: requestKey,
-          data: null,
-          error: { message: "Falha de conexão com o servidor local." },
-        });
-      }
-    }
-
-    void fetchDigest();
-    return () => controller.abort();
-  }, [period, requestKey, reclassifyNext]);
-
-  const triggerRefresh = () => {
-    setReclassifyNext(false);
-    setRefreshTick((n) => n + 1);
-  };
-
-  // Sincroniza showLow e reseta páginas ao mudar o filtro
   useEffect(() => {
     if (quickFilter === "BAIXA") setShowLow(true);
     setPriPage(1);
@@ -120,18 +59,11 @@ export function EmailListClient({
     setPriPage(1);
     setLowPage(1);
   }, [searchQuery]);
-
   // Reseta páginas ao mudar o tamanho da página
   useEffect(() => {
     setPriPage(1);
     setLowPage(1);
   }, [pageSize]);
-
-  const triggerReclassify = () => {
-    setReclassifyNext(true);
-    setRefreshTick((n) => n + 1);
-  };
-
   async function handleSendEmailToSlack(emailId: string) {
     setEmailSlackState((prev) => ({ ...prev, [emailId]: "sending" }));
     try {
@@ -231,10 +163,7 @@ export function EmailListClient({
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => {
-                  setReclassifyNext(false);
-                  setPeriod(opt.value);
-                }}
+                onClick={() => changePeriod(opt.value)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   period === opt.value
                     ? "bg-white text-slate-900 shadow-xs"
