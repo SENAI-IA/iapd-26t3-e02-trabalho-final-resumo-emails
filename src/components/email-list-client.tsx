@@ -9,7 +9,7 @@ import type { ImportanceSlugItem } from "@/lib/slug-utils";
 import { ImportanceSlugsModal, SettingsIcon } from "./importance-slugs-modal";
 import { SlackIcon, SlackPanel } from "./slack-panel";
 
-type QuickFilter = "ALL" | "ALTA" | "MEDIA" | "ACTIONS";
+type QuickFilter = "ALL" | "ALTA" | "MEDIA" | "ACTIONS" | "BAIXA";
 
 const PERIOD_OPTIONS: { value: InboxPeriod; label: string }[] = [
   { value: "24h", label: "24 horas" },
@@ -107,6 +107,118 @@ function parseSender(raw: string): { name: string; email: string; initials: stri
 function pct(part: number, total: number): number {
   if (total <= 0) return 0;
   return Math.round((part / total) * 100);
+}
+
+function getPageRange(page: number, totalPages: number): (number | "...")[] {
+  if (totalPages <= 1) return [1];
+
+  // Janela de 4 páginas ao redor da atual (1 à esquerda, 2 à direita)
+  let start = Math.max(1, page - 1);
+  let end = Math.min(totalPages, start + 3);
+  // Se bateu no fim, recua o início para manter sempre 4 visíveis
+  if (end === totalPages) start = Math.max(1, end - 3);
+
+  const result: (number | "...")[] = [];
+
+  if (start > 1) {
+    result.push(1);
+    if (start > 2) result.push("...");
+  }
+
+  for (let i = start; i <= end; i++) result.push(i);
+
+  if (end < totalPages) {
+    if (end < totalPages - 1) result.push("...");
+    result.push(totalPages);
+  }
+
+  return result;
+}
+
+function PaginationBar({
+  page,
+  total,
+  pageSize,
+  idPrefix,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  page: number;
+  total: number;
+  pageSize: number;
+  idPrefix: string;
+  onPageChange: (p: number) => void;
+  onPageSizeChange: (s: number) => void;
+}) {
+  const totalPages = Math.ceil(total / pageSize);
+  if (totalPages <= 1) return null;
+
+  const ranges = getPageRange(page, totalPages);
+  const chipBase = "rounded-xl px-3 py-1.5 text-xs font-medium transition";
+  const chipInactive = "bg-slate-100 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900";
+  const chipActive = "bg-slate-900 text-white shadow-2xs";
+  const chipDisabled = "disabled:opacity-40";
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+      {/* Seletor de itens por página */}
+      <div className="flex items-center gap-1.5">
+        <label htmlFor={`${idPrefix}-page-size`} className="text-xs text-slate-500">
+          Itens por página:
+        </label>
+        <select
+          id={`${idPrefix}-page-size`}
+          value={pageSize}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          className={`${chipBase} ${chipInactive} focus:outline-none focus:ring-2 focus:ring-indigo-500/15`}
+        >
+          {[10, 20, 50].map((n) => (
+            <option key={n} value={n}>{n}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Navegação */}
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          disabled={page === 1}
+          onClick={() => onPageChange(page - 1)}
+          className={`${chipBase} ${chipInactive} ${chipDisabled}`}
+        >
+          ← Anterior
+        </button>
+
+        {ranges.map((r, i) =>
+          r === "..." ? (
+            <span key={`el-${i}`} className="px-1 text-xs text-slate-400 select-none">
+              …
+            </span>
+          ) : (
+            <button
+              key={r}
+              type="button"
+              onClick={() => onPageChange(r as number)}
+              className={`${chipBase} min-w-[2rem] text-center ${
+                r === page ? chipActive : chipInactive
+              }`}
+            >
+              {r}
+            </button>
+          ),
+        )}
+
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          className={`${chipBase} ${chipInactive} ${chipDisabled}`}
+        >
+          Próxima →
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function EmailCard({
@@ -318,6 +430,9 @@ export function EmailListClient({
   const [showLow, setShowLow] = useState(false);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [priPage, setPriPage] = useState(1);
+  const [lowPage, setLowPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [slackStatus, setSlackStatus] = useState<SlackStatus>(initialSlackStatus);
   const [slugs, setSlugs] = useState<ImportanceSlugItem[]>(initialSlugs);
   const [slugsModalOpen, setSlugsModalOpen] = useState(false);
@@ -385,6 +500,25 @@ export function EmailListClient({
     setRefreshTick((n) => n + 1);
   };
 
+  // Sincroniza showLow e reseta páginas ao mudar o filtro
+  useEffect(() => {
+    if (quickFilter === "BAIXA") setShowLow(true);
+    setPriPage(1);
+    setLowPage(1);
+  }, [quickFilter]);
+
+  // Reseta páginas ao mudar a busca
+  useEffect(() => {
+    setPriPage(1);
+    setLowPage(1);
+  }, [searchQuery]);
+
+  // Reseta páginas ao mudar o tamanho da página
+  useEffect(() => {
+    setPriPage(1);
+    setLowPage(1);
+  }, [pageSize]);
+
   const triggerReclassify = () => {
     setReclassifyNext(true);
     setRefreshTick((n) => n + 1);
@@ -427,6 +561,7 @@ export function EmailListClient({
   }, [normalizedQuery]);
 
   const prioritizedEmails = useMemo(() => {
+    if (quickFilter === "BAIXA") return [];
     const base =
       data?.emails.filter((e) => e.importance === "ALTA" || e.importance === "MEDIA") ?? [];
     return base.filter((email) => {
@@ -634,7 +769,7 @@ export function EmailListClient({
           <section className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
             <button
               type="button"
-              onClick={() => setQuickFilter("ALL")}
+              onClick={() => { setQuickFilter("ALL"); setShowLow(true); }}
               className={`group rounded-2xl border bg-white p-4 text-left shadow-2xs transition hover:shadow-sm ${
                 quickFilter === "ALL"
                   ? "border-indigo-300 ring-2 ring-indigo-500/15"
@@ -667,7 +802,7 @@ export function EmailListClient({
 
             <button
               type="button"
-              onClick={() => setQuickFilter(quickFilter === "ALTA" ? "ALL" : "ALTA")}
+              onClick={() => setQuickFilter("ALTA")}
               className={`group rounded-2xl border bg-white p-4 text-left shadow-2xs transition hover:shadow-sm ${
                 quickFilter === "ALTA"
                   ? "border-rose-300 ring-2 ring-rose-500/15"
@@ -707,7 +842,7 @@ export function EmailListClient({
 
             <button
               type="button"
-              onClick={() => setQuickFilter(quickFilter === "MEDIA" ? "ALL" : "MEDIA")}
+              onClick={() => setQuickFilter("MEDIA")}
               className={`group rounded-2xl border bg-white p-4 text-left shadow-2xs transition hover:shadow-sm ${
                 quickFilter === "MEDIA"
                   ? "border-amber-300 ring-2 ring-amber-500/15"
@@ -749,8 +884,12 @@ export function EmailListClient({
 
             <button
               type="button"
-              onClick={() => setShowLow((prev) => !prev)}
-              className="group rounded-2xl border border-slate-200/90 bg-white p-4 text-left shadow-2xs transition hover:border-slate-300 hover:shadow-sm"
+              onClick={() => setQuickFilter("BAIXA")}
+              className={`group rounded-2xl border bg-white p-4 text-left shadow-2xs transition hover:shadow-sm ${
+                quickFilter === "BAIXA"
+                  ? "border-slate-400 ring-2 ring-slate-400/15"
+                  : "border-slate-200/90 hover:border-slate-300"
+              }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">Baixa importância</span>
@@ -971,6 +1110,7 @@ export function EmailListClient({
                     { id: "ALL", label: "Todos prioritários" },
                     { id: "ALTA", label: "Alta" },
                     { id: "MEDIA", label: "Média" },
+                    { id: "BAIXA", label: "Baixa" },
                     { id: "ACTIONS", label: "Com ações" },
                   ] as { id: QuickFilter; label: string }[]
                 ).map((chip) => (
@@ -1001,6 +1141,7 @@ export function EmailListClient({
             </div>
           ) : (
             <div className="space-y-6">
+              {quickFilter !== "BAIXA" && (
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -1009,38 +1150,48 @@ export function EmailListClient({
                   {(quickFilter !== "ALL" || normalizedQuery) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setQuickFilter("ALL");
-                        setSearchQuery("");
-                      }}
+                      onClick={() => { setQuickFilter("ALL"); setSearchQuery(""); }}
                       className="text-xs font-medium text-indigo-600 hover:underline"
                     >
                       Limpar filtros
                     </button>
                   )}
                 </div>
-
                 {prioritizedEmails.length > 0 ? (
-                  <ul className="space-y-3">
-                    {prioritizedEmails.map((email) => (
-                      <EmailCard
-                        key={email.id}
-                        email={email}
-                        slackLinked={slackStatus.linked}
-                        onSendToSlack={(id) => void handleSendEmailToSlack(id)}
-                        slackState={emailSlackState[email.id]}
-                      />
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="space-y-3">
+                      {prioritizedEmails.slice((priPage - 1) * pageSize, priPage * pageSize).map((email) => (
+                        <EmailCard
+                          key={email.id}
+                          email={email}
+                          slackLinked={slackStatus.linked}
+                          onSendToSlack={(id) => void handleSendEmailToSlack(id)}
+                          slackState={emailSlackState[email.id]}
+                        />
+                      ))}
+                    </ul>
+                      {prioritizedEmails.length > pageSize && (
+                        <PaginationBar
+                          page={priPage}
+                          total={prioritizedEmails.length}
+                          pageSize={pageSize}
+                          idPrefix="pri"
+                          onPageChange={setPriPage}
+                          onPageSizeChange={setPageSize}
+                        />
+                      )}
+                  </>
                 ) : (
                   <div className="rounded-2xl border border-dashed border-slate-200 bg-white/80 p-8 text-center text-xs text-slate-500">
                     Nenhum e-mail prioritário corresponde ao filtro atual.
                   </div>
                 )}
               </section>
+              )}
 
-              {lowEmails.length > 0 && (
+              {lowEmails.length > 0 && (quickFilter === "ALL" || quickFilter === "BAIXA") && (
                 <section className="space-y-3">
+                  {quickFilter !== "BAIXA" && (
                   <button
                     type="button"
                     onClick={() => setShowLow((prev) => !prev)}
@@ -1066,19 +1217,48 @@ export function EmailListClient({
                       </svg>
                     </span>
                   </button>
+                  )}
+                  {quickFilter === "BAIXA" && (
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Baixa importância ({lowEmails.length})
+                    </h2>
+                    {normalizedQuery && (
+                      <button
+                        type="button"
+                        onClick={() => { setQuickFilter("ALL"); setSearchQuery(""); }}
+                        className="text-xs font-medium text-indigo-600 hover:underline"
+                      >
+                        Limpar filtros
+                      </button>
+                    )}
+                  </div>
+                  )}
 
-                  {showLow && (
-                    <ul className="space-y-3">
-                      {lowEmails.map((email) => (
-                        <EmailCard
-                          key={email.id}
-                          email={email}
-                          slackLinked={slackStatus.linked}
-                          onSendToSlack={(id) => void handleSendEmailToSlack(id)}
-                          slackState={emailSlackState[email.id]}
+                  {(showLow || quickFilter === "BAIXA") && (
+                    <>
+                      <ul className="space-y-3">
+                        {lowEmails.slice((lowPage - 1) * pageSize, lowPage * pageSize).map((email) => (
+                          <EmailCard
+                            key={email.id}
+                            email={email}
+                            slackLinked={slackStatus.linked}
+                            onSendToSlack={(id) => void handleSendEmailToSlack(id)}
+                            slackState={emailSlackState[email.id]}
+                          />
+                        ))}
+                      </ul>
+                      {lowEmails.length > pageSize && (
+                        <PaginationBar
+                          page={lowPage}
+                          total={lowEmails.length}
+                          pageSize={pageSize}
+                          idPrefix="low"
+                          onPageChange={setLowPage}
+                          onPageSizeChange={setPageSize}
                         />
-                      ))}
-                    </ul>
+                      )}
+                    </>
                   )}
                 </section>
               )}
