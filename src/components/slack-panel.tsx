@@ -357,7 +357,12 @@ export function SlackPanel({
                 >
                   api.slack.com/apps
                 </a>{" "}
-                e clique em <strong>Create New App → From scratch</strong>.
+                e clique em <strong>Create New App</strong>. Na seção <em>From scratch</em>, selecione{" "}
+                <strong>Pick features</strong> e clique em <strong>Continue</strong>.
+              </li>
+              <li>
+                Preencha o <strong>App name</strong>, selecione o <strong>Workspace</strong> e clique
+                em <strong>Review App</strong>. Na etapa seguinte, confirme a criação do app.
               </li>
               <li>
                 No menu lateral, abra <strong>Incoming Webhooks</strong> e ative a opção{" "}
@@ -365,10 +370,11 @@ export function SlackPanel({
               </li>
               <li>
                 Clique em <strong>Add New Webhook to Workspace</strong>, escolha o canal de destino
-                e autorize.
+                e clique em <strong>Authorize</strong> (para canal privado, você precisa ser membro
+                dele).
               </li>
               <li>
-                Copie a <strong>Webhook URL</strong> (começa com{" "}
+                Em <strong>Webhook URLs for Your Workspace</strong>, copie a URL gerada (começa com{" "}
                 <code className="rounded bg-white px-1.5 py-0.5 text-[11px] text-slate-800">
                   https://hooks.slack.com/services/...
                 </code>
