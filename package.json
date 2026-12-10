@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --conditions=react-server --test src/lib/__tests__/*.test.ts",
-    "test:coverage": "tsx --conditions=react-server --test --experimental-test-coverage --test-coverage-include='src/**/*.ts' --test-coverage-exclude='src/generated/**' --test-coverage-exclude='src/**/__tests__/**' src/lib/__tests__/*.test.ts"
+    "test:coverage": "tsx --conditions=react-server --test --experimental-test-coverage --test-coverage-include='src/**/*.ts' --test-coverage-exclude='src/generated/**' --test-coverage-exclude='src/**/__tests__/**' src/lib/__tests__/*.test.ts",
+    "test:coverage:report": "mkdir -p docs/coverage && tsx --conditions=react-server --test --experimental-test-coverage --test-coverage-include='src/**/*.ts' --test-coverage-exclude='src/generated/**' --test-coverage-exclude='src/**/__tests__/**' --test-reporter=spec --test-reporter-destination=docs/coverage/resumo.txt --test-reporter=lcov --test-reporter-destination=docs/coverage/lcov.info src/lib/__tests__/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",
