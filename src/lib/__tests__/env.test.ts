@@ -17,6 +17,7 @@ describe("env", () => {
     const parsed = parseEnv(makeValidRawEnv());
     assert.equal(parsed.APP_URL, "http://localhost:3000");
     assert.equal(parsed.DATABASE_URL, "file:./prisma/dev.db");
+    assert.equal(parsed.SYNC_INTERVAL_CRON, "*/15 * * * *");
     assert.equal(parsed.GEMINI_API_KEY, undefined);
     assert.equal(parsed.SLACK_CLIENT_ID, undefined);
   });

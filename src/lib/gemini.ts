@@ -5,7 +5,12 @@ import type { ParsedEmail } from "./parser";
 import type { Category, Importance } from "./rules";
 import { formatSlugsForPrompt, type ImportanceSlugRule } from "./slug-utils";
 
-const MODEL = "gemini-4-hydrogen";
+export const DEFAULT_GEMINI_MODELS = [
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen",
+] as const;
+
 const BATCH_SIZE = 20;
 
 const classificationItemSchema = z.object({
@@ -84,6 +89,80 @@ const OVERVIEW_SYSTEM_INSTRUCTION = `Você é um assistente que cria um resumo e
 Receberá resumos de e-mails importantes (ALTA e MEDIA) e deve devolver até 5 bullets curtos e objetivos destacando o que exige atenção primeiro (prazos, pedidos diretos, finanças).
 Não invente informações. Responda SOMENTE como um array JSON de strings.`;
 
+export function resolveCandidateModels(overrideModels?: readonly string[]): string[] {
+  if (overrideModels && overrideModels.length > 0) {
+    return Array.from(new Set(overrideModels.map((m) => m.trim()).filter(Boolean)));
+  }
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  const base: string[] = [...DEFAULT_GEMINI_MODELS];
+  if (envModel && !base.includes(envModel)) {
+    return [envModel, ...base];
+  }
+  if (envModel) {
+    return [envModel, ...base.filter((m) => m !== envModel)];
+  }
+  return base;
+}
+
+export function isFallbackableGeminiError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const anyErr = err as { status?: unknown; code?: unknown; message?: unknown };
+  const status = typeof anyErr.status === "number" ? anyErr.status : anyErr.code;
+  if (
+    status === 404 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  ) {
+    return true;
+  }
+  const msg = typeof anyErr.message === "string" ? anyErr.message : "";
+  return /503|429|404|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|high demand|overloaded/i.test(msg);
+}
+
+async function generateTextWithFallback(
+  client: GoogleGenAI,
+  request: {
+    contents: string;
+    systemInstruction: string;
+    responseSchema: Schema;
+  },
+  models: readonly string[],
+): Promise<string | undefined> {
+  let lastError: unknown;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: request.contents,
+        config: {
+          systemInstruction: request.systemInstruction,
+          temperature: 0.2,
+          responseMimeType: "application/json",
+          responseSchema: request.responseSchema,
+        },
+      });
+      return response.text?.trim();
+    } catch (err) {
+      lastError = err;
+      const hasNext = i < models.length - 1;
+      if (hasNext && isFallbackableGeminiError(err)) {
+        console.warn(
+          `[gemini] Modelo "${model}" indisponível (${err instanceof Error ? err.message.slice(0, 140) : "erro"}). Tentando fallback "${models[i + 1]}".`,
+        );
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError;
+}
+
 /**
  * Fábrica desacoplada de process.env (preparação da seção 14.4 para chave por usuário).
  */
@@ -99,7 +178,7 @@ export function formatBatchPrompt(
   emails: ParsedEmail[],
   nowIso: string,
   vipEmails: ReadonlySet<string>,
-  importanceSlugs: readonly ImportanceSlugRule[],
+  importanceSlugs: readonly ImportanceSlugRule[] = [],
 ): string {
   const vipList = vipEmails.size > 0 ? Array.from(vipEmails).join(", ") : "(nenhum)";
   const slugsSection = formatSlugsForPrompt(importanceSlugs);
@@ -131,22 +210,21 @@ async function classifySingleBatch(
   nowIso: string,
   vipEmails: ReadonlySet<string>,
   importanceSlugs: readonly ImportanceSlugRule[],
+  models: readonly string[],
 ): Promise<Map<string, GeminiClassification>> {
   const prompt = formatBatchPrompt(emails, nowIso, vipEmails, importanceSlugs);
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await client.models.generateContent({
-      model: MODEL,
-      contents: prompt,
-      config: {
+    const rawText = await generateTextWithFallback(
+      client,
+      {
+        contents: prompt,
         systemInstruction: CLASSIFICATION_SYSTEM_INSTRUCTION,
-        temperature: 0.2,
-        responseMimeType: "application/json",
         responseSchema: CLASSIFICATION_RESPONSE_SCHEMA,
       },
-    });
+      models,
+    );
 
-    const rawText = response.text?.trim();
     if (!rawText) continue;
 
     try {
@@ -174,6 +252,8 @@ export async function classifyEmailsBatch(
     vipEmails: ReadonlySet<string>;
     importanceSlugs?: readonly ImportanceSlugRule[];
     now?: Date;
+    client?: GoogleGenAI;
+    models?: readonly string[];
   },
 ): Promise<Map<string, GeminiClassification>> {
   const result = new Map<string, GeminiClassification>();
@@ -182,10 +262,18 @@ export async function classifyEmailsBatch(
   const client = options.client ?? createGeminiClient(apiKey);
   const nowIso = (options.now ?? new Date()).toISOString();
   const slugs = options.importanceSlugs ?? [];
+  const models = resolveCandidateModels(options.models);
 
   for (let i = 0; i < emails.length; i += BATCH_SIZE) {
     const chunk = emails.slice(i, i + BATCH_SIZE);
-    const chunkMap = await classifySingleBatch(client, chunk, nowIso, options.vipEmails, slugs);
+    const chunkMap = await classifySingleBatch(
+      client,
+      chunk,
+      nowIso,
+      options.vipEmails,
+      slugs,
+      models,
+    );
     for (const [id, value] of chunkMap) {
       result.set(id, value);
     }
@@ -206,11 +294,12 @@ export type OverviewEmailInput = {
 export async function generateOverview(
   apiKey: string,
   importantEmails: OverviewEmailInput[],
-  options?: { client?: GoogleGenAI },
+  options?: { client?: GoogleGenAI; models?: readonly string[] },
 ): Promise<string[]> {
   if (importantEmails.length === 0) return [];
 
   const client = options?.client ?? createGeminiClient(apiKey);
+  const models = resolveCandidateModels(options?.models);
   const lines = importantEmails.slice(0, 25).map(
     (e, idx) =>
       `${idx + 1}. [${e.importance}] ${escapeXmlTags(e.from)} — ${escapeXmlTags(e.subject)}: ${escapeXmlTags(e.summary)}${
@@ -219,18 +308,16 @@ export async function generateOverview(
   );
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await client.models.generateContent({
-      model: MODEL,
-      contents: `Gere até 5 bullets com o que mais importa nestes e-mails:\n\n${lines.join("\n")}`,
-      config: {
+    const rawText = await generateTextWithFallback(
+      client,
+      {
+        contents: `Gere até 5 bullets com o que mais importa nestes e-mails:\n\n${lines.join("\n")}`,
         systemInstruction: OVERVIEW_SYSTEM_INSTRUCTION,
-        temperature: 0.2,
-        responseMimeType: "application/json",
         responseSchema: OVERVIEW_RESPONSE_SCHEMA,
       },
-    });
+      models,
+    );
 
-    const rawText = response.text?.trim();
     if (!rawText) continue;
 
     try {

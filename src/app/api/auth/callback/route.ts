@@ -4,6 +4,7 @@ import { encrypt } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { exchangeCodeForAccount, MissingGmailScopeError } from "@/lib/google-oauth";
 import { getSession } from "@/lib/session";
+import { syncUserEmails } from "@/lib/sync";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -74,6 +75,14 @@ export async function GET(request: Request) {
 
     session.userId = user.id;
     await session.save();
+
+    // Dispara carga inicial imediatamente em segundo plano (seção 4.3)
+    void syncUserEmails(user.id).catch((err) => {
+      console.error(
+        "[auth/callback] Falha na sincronização inicial:",
+        err instanceof Error ? err.message : err,
+      );
+    });
 
     return NextResponse.redirect(new URL("/dashboard", request.url));
   } catch (err) {

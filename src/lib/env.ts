@@ -13,6 +13,7 @@ const schema = z.object({
   SLACK_CLIENT_ID: z.string().optional(),
   SLACK_CLIENT_SECRET: z.string().optional(),
   DATABASE_URL: z.string().default("file:./prisma/dev.db"),
+  SYNC_INTERVAL_CRON: z.string().default("*/15 * * * *"),
 });
 
 export type Env = z.infer<typeof schema>;
