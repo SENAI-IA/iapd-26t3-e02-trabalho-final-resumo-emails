@@ -24,7 +24,7 @@ npm run test:coverage:report
 O script roda os testes com `--experimental-test-coverage`, restrito a `src/**/*.ts` e excluindo `src/generated/**` e os próprios testes, e grava:
 
 - `docs/coverage/resumo.txt`: tabela por arquivo (linhas, branches, funções e linhas não cobertas).
-- `docs/coverage/lcov.info`: formato LCOV, aceito por ferramentas como Codecov e a extensão Coverage Gutters.
+- `docs/coverage/lcov.info`: formato LCOV, aceito por ferramentas como Codecov e a extensão Coverage Gutters. Fica só local (está no `.gitignore`), porque é gerado e muda a cada execução.
 
 ## 3. Conferir o mínimo
 
@@ -41,7 +41,7 @@ A primeira coluna é a porcentagem de linhas. Se estiver abaixo de 60%:
 ## 4. Versionar
 
 ```bash
-git add docs/coverage/resumo.txt docs/coverage/lcov.info
+git add docs/coverage/resumo.txt
 git commit -m "test(coverage): atualiza relatório de cobertura"
 ```
 

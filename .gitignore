@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+# lcov do relatório de cobertura: gerado localmente, não versionado
+/docs/coverage/lcov.info
 
 # next.js
 /.next/

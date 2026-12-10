@@ -1,107 +1,116 @@
 ▶ crypto (AES-256-GCM)
-  ✔ criptografa e descriptografa segredos preservando UTF-8 e caracteres especiais (6.347185ms)
-  ✔ gera IV aleatório a cada chamada (mesmo texto gera payloads distintos) (0.99274ms)
-  ✔ rejeita payload adulterado (integridade autenticada do GCM) (1.321676ms)
-  ✔ falha ao descriptografar com outra TOKEN_ENCRYPTION_KEY (0.573983ms)
-✔ crypto (AES-256-GCM) (11.584352ms)
+  ✔ criptografa e descriptografa segredos preservando UTF-8 e caracteres especiais (4.757819ms)
+  ✔ gera IV aleatório a cada chamada (mesmo texto gera payloads distintos) (0.644085ms)
+  ✔ rejeita payload adulterado (integridade autenticada do GCM) (0.598624ms)
+  ✔ falha ao descriptografar com outra TOKEN_ENCRYPTION_KEY (0.392061ms)
+✔ crypto (AES-256-GCM) (7.413992ms)
 ▶ env
-  ✔ valida configuração mínima e aplica defaults esperados (5.172336ms)
-  ✔ aceita chaves opcionais de Gemini e Slack quando fornecidas (5.830017ms)
-  ✔ rejeita SESSION_SECRET com menos de 32 caracteres (1.511341ms)
-  ✔ rejeita TOKEN_ENCRYPTION_KEY que não decodifica para exatamente 32 bytes (0.531119ms)
-  ✔ rejeita credenciais Google ausentes ou APP_URL inválida (1.642194ms)
-✔ env (16.12024ms)
+  ✔ valida configuração mínima e aplica defaults esperados (4.373149ms)
+  ✔ aceita chaves opcionais de Gemini e Slack quando fornecidas (0.577551ms)
+  ✔ rejeita SESSION_SECRET com menos de 32 caracteres (1.245299ms)
+  ✔ rejeita TOKEN_ENCRYPTION_KEY que não decodifica para exatamente 32 bytes (0.481183ms)
+  ✔ rejeita credenciais Google ausentes ou APP_URL inválida (0.703961ms)
+✔ env (8.686212ms)
 [gemini] Modelo "gemini-primary" indisponível ({"error":{"code":503,"status":"UNAVAILABLE","message":"high demand"}}). Tentando fallback "gemini-fallback".
 ▶ gemini
-  ✔ escapa tags <email> maliciosas para mitigar prompt injection (1.549196ms)
-  ✔ monta prompt em lote com VIPs, anexos e conteúdo escapado (0.517745ms)
-  ✔ retorna Map vazio sem chamar a API quando não há e-mails (0.397501ms)
-  ✔ divide lotes maiores que 20 e-mails em múltiplas chamadas e agrega o resultado (5.666258ms)
-  ✔ tenta novamente quando o modelo retorna JSON inválido na primeira tentativa (0.415315ms)
-  ✔ retorna Map vazio sem quebrar quando a resposta viola o schema Zod nas 2 tentativas (0.716936ms)
-  ✔ gera resumo executivo com até 5 bullets, faz retry em schema inválido e limita a 25 e-mails (1.465379ms)
-  ✔ faz fallback automático para o próximo modelo quando o principal retorna 503 UNAVAILABLE (1.92778ms)
-✔ gemini (14.387938ms)
+  ✔ escapa tags <email> maliciosas para mitigar prompt injection (0.897811ms)
+  ✔ monta prompt em lote com VIPs, anexos e conteúdo escapado (0.330295ms)
+  ✔ retorna Map vazio sem chamar a API quando não há e-mails (0.255749ms)
+  ✔ divide lotes maiores que 20 e-mails em múltiplas chamadas e agrega o resultado (4.219018ms)
+  ✔ tenta novamente quando o modelo retorna JSON inválido na primeira tentativa (0.367464ms)
+  ✔ sanitiza a resposta do modelo: descarta prazos fora de YYYY-MM-DD e limita tamanhos (0.31665ms)
+  ✔ isola cada e-mail do resumo executivo em bloco <email> e escapa prazos e ações (0.489778ms)
+  ✔ retorna Map vazio sem quebrar quando a resposta viola o schema Zod nas 2 tentativas (0.440604ms)
+  ✔ gera resumo executivo com até 5 bullets, faz retry em schema inválido e limita a 25 e-mails (0.389602ms)
+  ✔ faz fallback automático para o próximo modelo quando o principal retorna 503 UNAVAILABLE (0.980401ms)
+✔ gemini (9.699485ms)
 ▶ google-oauth
-  ✔ mantém o escopo do Gmail estritamente como somente leitura (1.076012ms)
-  ✔ gera URL de autorização com PKCE S256, state e apenas escopos de leitura (4.265665ms)
-  ✔ identifica corretamente erros invalid_grant de token revogado (0.295441ms)
-  ✔ instancia classes de erro de domínio com nome e mensagem padrão (0.448418ms)
-✔ google-oauth (7.607412ms)
+  ✔ mantém o escopo do Gmail estritamente como somente leitura (0.886527ms)
+  ✔ gera URL de autorização com PKCE S256, state e apenas escopos de leitura (2.410517ms)
+  ✔ identifica corretamente erros invalid_grant de token revogado (0.220748ms)
+  ✔ instancia classes de erro de domínio com nome e mensagem padrão (0.413581ms)
+✔ google-oauth (5.108519ms)
 ▶ parser
-  ✔ extrai o endereço de e-mail puro do cabeçalho From (1.419666ms)
-  ✔ remove tags HTML, scripts, estilos e decodifica entidades (1.586366ms)
-  ✔ decodifica entidades HTML nomeadas, decimais e hexadecimais (0.229887ms)
-  ✔ remove citações, histórico de resposta e assinatura (1.017334ms)
-  ✔ trunca corpos muito longos respeitando o limite (0.173526ms)
-  ✔ prefere text/plain sobre text/html em mensagens multipart (0.401591ms)
-  ✔ usa fallback para text/html em multipart quando não há text/plain (0.25414ms)
-  ✔ extrai corpo single-part (texto puro ou HTML) e retorna vazio quando ausente (0.24085ms)
-  ✔ busca cabeçalhos ignorando maiúsculas/minúsculas (0.299142ms)
-  ✔ detecta anexos inclusive em sub-partes aninhadas (0.240155ms)
-  ✔ converte datas priorizando internalDate e faz fallback seguro (0.55736ms)
-  ✔ faz parse completo de uma mensagem do Gmail com todos os campos e defaults (4.222834ms)
-✔ parser (12.930936ms)
+  ✔ extrai o endereço de e-mail puro do cabeçalho From (1.903288ms)
+  ✔ remove tags HTML, scripts, estilos e decodifica entidades (1.75005ms)
+  ✔ decodifica entidades HTML nomeadas, decimais e hexadecimais (0.324854ms)
+  ✔ substitui entidades numéricas fora da faixa Unicode por U+FFFD sem lançar erro (0.389244ms)
+  ✔ não derruba o parse de um e-mail HTML com entidade numérica inválida (2.273824ms)
+  ✔ isola falhas de parse por mensagem sem descartar as demais (1.786515ms)
+  ✔ remove citações, histórico de resposta e assinatura (0.760663ms)
+  ✔ trunca corpos muito longos respeitando o limite (0.283306ms)
+  ✔ prefere text/plain sobre text/html em mensagens multipart (0.68406ms)
+  ✔ usa fallback para text/html em multipart quando não há text/plain (0.368426ms)
+  ✔ extrai corpo single-part (texto puro ou HTML) e retorna vazio quando ausente (0.370083ms)
+  ✔ busca cabeçalhos ignorando maiúsculas/minúsculas (0.198304ms)
+  ✔ detecta anexos inclusive em sub-partes aninhadas (0.208727ms)
+  ✔ converte datas priorizando internalDate e faz fallback seguro (0.320878ms)
+  ✔ faz parse completo de uma mensagem do Gmail com todos os campos e defaults (0.465135ms)
+✔ parser (14.548166ms)
 ▶ relative-time
-  ✔ formata intervalos relativos de sincronização em português (2.334423ms)
-  ✔ formata singular e plural do aviso de novos e-mails (0.229801ms)
-✔ relative-time (4.231259ms)
+  ✔ formata intervalos relativos de sincronização em português (1.377283ms)
+  ✔ formata singular e plural do aviso de novos e-mails (0.258743ms)
+✔ relative-time (3.088951ms)
 ▶ rules
-  ✔ classifica remetente ignorado como BAIXA sem chamar LLM (1.298654ms)
-  ✔ marca remetente VIP com forceHigh e envia ao LLM para resumo (0.252696ms)
-  ✔ classifica promoções e redes sociais como BAIXA (0.2288ms)
-  ✔ classifica newsletters com List-Unsubscribe como BAIXA, mas preserva faturas/prazos para o LLM (0.672545ms)
-  ✔ encaminha e-mail normal para o LLM (0.189538ms)
-  ✔ encaminha ao LLM e-mail promocional ou newsletter que corresponda a um slug de prioridade (0.503221ms)
-✔ rules (5.491313ms)
+  ✔ classifica remetente ignorado como BAIXA sem chamar LLM (1.811655ms)
+  ✔ marca remetente VIP com forceHigh e envia ao LLM para resumo (0.285352ms)
+  ✔ classifica promoções e redes sociais como BAIXA (0.319427ms)
+  ✔ classifica newsletters com List-Unsubscribe como BAIXA, mas preserva faturas/prazos para o LLM (0.707631ms)
+  ✔ encaminha e-mail normal para o LLM (0.205292ms)
+  ✔ encaminha ao LLM e-mail promocional ou newsletter que corresponda a um slug de prioridade (0.757376ms)
+✔ rules (7.306307ms)
 [scheduler] Expressão SYNC_INTERVAL_CRON inválida ("invalida-cron"). Usando padrão "*/15 * * * *".
 [scheduler:startup] Sincronizados 1/1 usuário(s), 2 novo(s) e-mail(s).
 ▶ scheduler
-  ✔ valida expressão cron customizada e faz fallback para o padrão quando inválida (4.535865ms)
-  ✔ garante execução única via globalThis (evita duplicação no HMR) e dispara sync inicial (10.988426ms)
-✔ scheduler (16.902838ms)
+  ✔ valida expressão cron customizada e faz fallback para o padrão quando inválida (2.997632ms)
+  ✔ garante execução única via globalThis (evita duplicação no HMR) e dispara sync inicial (11.72252ms)
+✔ scheduler (15.747219ms)
 ▶ slack-blocks
-  ✔ valida URLs oficiais de Incoming Webhook do Slack e bloqueia outras origens (1.984659ms)
-  ✔ escapa caracteres especiais de mrkdwn (0.205085ms)
-  ✔ gera mensagem de teste em Block Kit com header e texto fallback (20.118327ms)
-  ✔ gera Block Kit de e-mail individual com header <= 150 chars, campos e botão Gmail (0.890683ms)
-  ✔ gera Block Kit de digest respeitando o limite máximo de 50 blocos (3.756168ms)
-  ✔ gera Block Kit adequado quando o digest não possui e-mails prioritários (0.516562ms)
-  ✔ escapa mrkdwn em campos dinâmicos e omite bloco de ações quando não há pendências (0.367967ms)
-  ✔ formata prazo YYYY-MM-DD para DD/MM/YYYY e preserva formatos livres (0.309251ms)
-✔ slack-blocks (29.813377ms)
+  ✔ valida URLs oficiais de Incoming Webhook do Slack e bloqueia outras origens (2.445886ms)
+  ✔ escapa caracteres especiais de mrkdwn (0.394941ms)
+  ✔ gera mensagem de teste em Block Kit com header e texto fallback (22.617305ms)
+  ✔ gera Block Kit de e-mail individual com header <= 150 chars, campos e botão Gmail (1.706196ms)
+  ✔ gera Block Kit de digest respeitando o limite máximo de 50 blocos (4.130419ms)
+  ✔ gera Block Kit adequado quando o digest não possui e-mails prioritários (0.76629ms)
+  ✔ escapa mrkdwn em campos dinâmicos e omite bloco de ações quando não há pendências (0.795945ms)
+  ✔ escapa prazos fora do formato de data no e-mail individual e no digest (0.906808ms)
+  ✔ formata prazo YYYY-MM-DD para DD/MM/YYYY e preserva formatos livres (0.503847ms)
+  ✔ preserva as quebras de linha das listas e dos cartões de e-mail no digest (0.939ms)
+  ✔ mostra o horário de recebimento no fuso de Brasília mesmo com o servidor em UTC (2.527999ms)
+  ✔ truncateMultiline corta textos longos sem perder as quebras de linha (1.245535ms)
+✔ slack-blocks (42.021939ms)
 ▶ slack
-  ✔ detecta se OAuth do Slack está configurado apenas com ID e Secret presentes (6.95508ms)
-  ✔ monta URL de OAuth do Slack com scope incoming-webhook e rejeita sem credenciais (2.045761ms)
-  ✔ bloqueia envio para URL inválida antes de realizar requisição HTTP (anti-SSRF) (23.655347ms)
-  ✔ envia payload JSON ao webhook oficial do Slack e propaga erro HTTP como SlackDeliveryError (34.268198ms)
-  ✔ troca o código OAuth do Slack e valida que a webhook URL retornada é oficial (2.414513ms)
-  ✔ instancia SlackNotLinkedError com nome e mensagem esperados (0.671128ms)
-✔ slack (73.118458ms)
+  ✔ detecta se OAuth do Slack está configurado apenas com ID e Secret presentes (5.572811ms)
+  ✔ monta URL de OAuth do Slack com scope incoming-webhook e rejeita sem credenciais (0.7913ms)
+  ✔ bloqueia envio para URL inválida antes de realizar requisição HTTP (anti-SSRF) (15.556463ms)
+  ✔ envia payload JSON ao webhook oficial do Slack e propaga erro HTTP como SlackDeliveryError (22.702502ms)
+  ✔ troca o código OAuth do Slack e valida que a webhook URL retornada é oficial (2.658717ms)
+  ✔ instancia SlackNotLinkedError com nome e mensagem esperados (0.770951ms)
+✔ slack (49.168388ms)
 ▶ slug-utils
-  ✔ normaliza espaços, acentos, maiúsculas e caracteres especiais (1.287425ms)
-  ✔ faz correspondência de slug com texto ignorando acentos e hífens (0.39999ms)
-  ✔ formata slugs agrupados por importância para o prompt do Gemini (0.583915ms)
-✔ slug-utils (3.827979ms)
+  ✔ normaliza espaços, acentos, maiúsculas e caracteres especiais (1.924556ms)
+  ✔ faz correspondência de slug com texto ignorando acentos e hífens (0.449452ms)
+  ✔ formata slugs agrupados por importância para o prompt do Gemini (0.386615ms)
+✔ slug-utils (5.065504ms)
 ▶ sync
-  ✔ realiza sincronização incremental via history.list e regenera resumo geral ao entrar e-mail ALTA (4.263914ms)
-  ✔ faz fallback para carga inicial quando historyId expira (404) e salva novo historyId (0.743651ms)
+  ✔ realiza sincronização incremental via history.list e regenera resumo geral ao entrar e-mail ALTA (3.778568ms)
+  ✔ faz fallback para carga inicial quando historyId expira (404) e salva novo historyId (0.505996ms)
 [sync] Acesso ao Gmail revogado para usuário u_revoked.
 [sync] Erro ao sincronizar usuário u_err: Falha temporária de rede
-  ✔ evita execuções simultâneas para o mesmo usuário usando lock por userId (25.752538ms)
-  ✔ marca usuário como DESVINCULADO quando o token Gmail foi revogado (0.928031ms)
-  ✔ isola falhas por usuário em syncAllUsers sem interromper os demais (1.012821ms)
-  ✔ aplica retry exponencial na Gmail API para erro 429 e não repete 404 (0.680957ms)
-  ✔ reprocessa automaticamente e-mails salvos como aguardando resumo por IA quando o Gemini volta (0.377406ms)
-✔ sync (35.093285ms)
-ℹ tests 67
+  ✔ evita execuções simultâneas para o mesmo usuário usando lock por userId (25.713172ms)
+  ✔ marca usuário como DESVINCULADO quando o token Gmail foi revogado (0.770176ms)
+  ✔ isola falhas por usuário em syncAllUsers sem interromper os demais (0.771249ms)
+  ✔ aplica retry exponencial na Gmail API para erro 429 e não repete 404 (0.467224ms)
+  ✔ reprocessa automaticamente e-mails salvos como aguardando resumo por IA quando o Gemini volta (0.270073ms)
+✔ sync (33.284746ms)
+ℹ tests 76
 ℹ suites 12
-ℹ pass 67
+ℹ pass 76
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 4029.603186
+ℹ duration_ms 1207.994395
 ℹ start of coverage report
 ℹ --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ file                  | line % | branch % | funcs % | uncovered lines
@@ -112,19 +121,19 @@
 ℹ   crypto.ts           |  96.00 |    88.89 |   87.50 | 20
 ℹ   db.ts               |  93.75 |    50.00 |   33.33 | 16
 ℹ   env.ts              |  97.67 |    92.31 |   88.89 | 41
-ℹ   gemini.ts           |  97.31 |    66.67 |   68.18 | 99-100 102-103 160 170-171 330-331
+ℹ   gemini.ts           |  97.63 |    73.42 |   78.13 | 139-140 142-143 200 210-211 375-376
 ℹ   gmail.ts            |  36.73 |    68.97 |   38.10 | 53-54 59-60 62-64 99-110 112-115 117-129 135-190 192-216 218-255 257-275
-ℹ   google-oauth.ts     |  41.67 |    95.24 |   60.00 | 56-97 103-152 154-159
+ℹ   google-oauth.ts     |  41.07 |    95.24 |   60.00 | 56-97 103-152 154-159 161
 ℹ   importance-slugs.ts |  24.27 |    75.00 |   16.67 | 18-21 23-35 37-48 52-54 57-96 98-103
-ℹ   parser.ts           |  97.84 |    96.10 |   92.86 | 121-124
+ℹ   parser.ts           |  96.31 |    96.39 |   90.63 | 129-132 199 203-205
 ℹ   relative-time.ts    | 100.00 |    95.00 |   80.00 | 
-ℹ   rules.ts            |  93.25 |    78.57 |   83.33 | 150-160
+ℹ   rules.ts            |  92.64 |    78.57 |   83.33 | 56 150-160
 ℹ   scheduler.ts        |  94.44 |    74.19 |   83.33 | 63-64 82-85 94
-ℹ   slack-blocks.ts     | 100.00 |    86.67 |   89.47 | 
+ℹ   slack-blocks.ts     | 100.00 |    90.20 |   90.48 | 
 ℹ   slack.ts            |  55.36 |    78.13 |   58.33 | 57-58 75-76 104-136 138-172 174-178 202-224
 ℹ   slug-utils.ts       |  98.92 |    68.75 |   63.64 | 64
 ℹ   sync.ts             |  72.19 |    64.06 |   27.27 | 24-28 114-121 131-146 149-153 156-159 162-164 167-172 175-185 188-191 202-236 239-255 258-262 265-272 288-289 291-296 335-336 348-357 380-386 396 412-425 453-462 493-500 575-579 583-584 687-690
 ℹ --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-ℹ all files             |  76.26 |    79.08 |   59.84 | 
+ℹ all files             |  76.81 |    80.49 |   61.89 | 
 ℹ --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ℹ end of coverage report
