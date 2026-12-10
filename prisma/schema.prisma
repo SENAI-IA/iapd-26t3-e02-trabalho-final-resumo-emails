@@ -21,6 +21,8 @@ model User {
   // OK | SINCRONIZANDO | ERRO | DESVINCULADO
   syncStatus           String    @default("OK")
   notificationsEnabled Boolean   @default(true)
+  // Incrementado no logout: invalida cookies de sessão já emitidos
+  sessionVersion       Int       @default(0)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 

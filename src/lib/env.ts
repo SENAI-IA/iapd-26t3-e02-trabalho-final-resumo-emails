@@ -37,6 +37,14 @@ export function env(): Env {
   return cached;
 }
 
+/**
+ * URL absoluta dentro do app, sempre a partir de APP_URL. Redirecionamentos não
+ * usam request.url: atrás de um proxy reverso o Host pode vir forjado.
+ */
+export function appUrl(path: string): URL {
+  return new URL(path, env().APP_URL);
+}
+
 /** Limpa o cache interno (uso exclusivo em testes). */
 export function resetEnvCache() {
   cached = undefined;

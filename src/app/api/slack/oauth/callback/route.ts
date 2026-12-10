@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { appUrl } from "@/lib/env";
 import { getCurrentUser, getSession } from "@/lib/session";
 import {
   exchangeSlackOAuthCode,
@@ -10,7 +11,7 @@ import { buildSlackTestMessage } from "@/lib/slack-blocks";
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.redirect(new URL("/", request.url));
+    return NextResponse.redirect(appUrl("/"));
   }
 
   const { searchParams } = new URL(request.url);
@@ -24,11 +25,11 @@ export async function GET(request: Request) {
   await session.save();
 
   if (oauthError) {
-    return NextResponse.redirect(new URL("/dashboard?slack=denied", request.url));
+    return NextResponse.redirect(appUrl("/dashboard?slack=denied"));
   }
 
   if (!code || !state || !expectedState || state !== expectedState) {
-    return NextResponse.redirect(new URL("/dashboard?slack=invalid_state", request.url));
+    return NextResponse.redirect(appUrl("/dashboard?slack=invalid_state"));
   }
 
   try {
@@ -51,12 +52,12 @@ export async function GET(request: Request) {
       );
     }
 
-    return NextResponse.redirect(new URL("/dashboard?slack=connected", request.url));
+    return NextResponse.redirect(appUrl("/dashboard?slack=connected"));
   } catch (err) {
     console.error(
       "[api/slack/oauth/callback] Falha no OAuth do Slack:",
       err instanceof Error ? err.message : err,
     );
-    return NextResponse.redirect(new URL("/dashboard?slack=error", request.url));
+    return NextResponse.redirect(appUrl("/dashboard?slack=error"));
   }
 }
