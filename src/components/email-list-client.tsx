@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useDigest } from "@/hooks/use-digest";
 import { useEmailFilters } from "@/hooks/use-email-filters";
 import type { QuickFilter } from "@/hooks/use-email-filters";
+import { useSlackSend } from "@/hooks/use-slack-send";
 import type { DigestEmailItem } from "@/lib/digest";
 import type { SlackStatus } from "@/lib/slack";
 import type { ImportanceSlugItem } from "@/lib/slug-utils";
@@ -45,31 +46,9 @@ export function EmailListClient({
   const [slackStatus, setSlackStatus] = useState<SlackStatus>(initialSlackStatus);
   const [slugs, setSlugs] = useState<ImportanceSlugItem[]>(initialSlugs);
   const [slugsModalOpen, setSlugsModalOpen] = useState(false);
-  const [emailSlackState, setEmailSlackState] = useState<
-    Record<string, "sending" | "sent" | "error">
-  >({});
-
-  async function handleSendEmailToSlack(emailId: string) {
-    setEmailSlackState((prev) => ({ ...prev, [emailId]: "sending" }));
-    try {
-      const res = await fetch("/api/slack/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "email", emailId }),
-      });
-      const body = (await res.json()) as { ok?: boolean; sentAt?: string };
-      if (!res.ok) {
-        setEmailSlackState((prev) => ({ ...prev, [emailId]: "error" }));
-        return;
-      }
-      setEmailSlackState((prev) => ({ ...prev, [emailId]: "sent" }));
-      if (body.sentAt) {
-        setSlackStatus((prev) => ({ ...prev, lastSentAt: body.sentAt ?? prev.lastSentAt }));
-      }
-    } catch {
-      setEmailSlackState((prev) => ({ ...prev, [emailId]: "error" }));
-    }
-  }
+  const { emailSlackState, sendEmailToSlack } = useSlackSend(
+    (sentAt) => setSlackStatus((prev) => ({ ...prev, lastSentAt: sentAt })),
+  );
 
 
   return (
@@ -654,7 +633,7 @@ export function EmailListClient({
                           key={email.id}
                           email={email}
                           slackLinked={slackStatus.linked}
-                          onSendToSlack={(id) => void handleSendEmailToSlack(id)}
+                          onSendToSlack={(id) => void sendEmailToSlack(id)}
                           slackState={emailSlackState[email.id]}
                         />
                       ))}
@@ -732,7 +711,7 @@ export function EmailListClient({
                             key={email.id}
                             email={email}
                             slackLinked={slackStatus.linked}
-                            onSendToSlack={(id) => void handleSendEmailToSlack(id)}
+                            onSendToSlack={(id) => void sendEmailToSlack(id)}
                             slackState={emailSlackState[email.id]}
                           />
                         ))}
