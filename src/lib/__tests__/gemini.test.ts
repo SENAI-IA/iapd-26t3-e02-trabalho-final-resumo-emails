@@ -196,4 +196,44 @@ describe("gemini", () => {
     assert.ok(calls[0].contents.includes("25."));
     assert.ok(!calls[0].contents.includes("26."));
   });
+
+  it("faz fallback automático para o próximo modelo quando o principal retorna 503 UNAVAILABLE", async () => {
+    const triedModels: string[] = [];
+    const fallbackClient = {
+      models: {
+        generateContent: async (req: { model: string }) => {
+          triedModels.push(req.model);
+          if (req.model === "gemini-primary") {
+            throw Object.assign(
+              new Error('{"error":{"code":503,"status":"UNAVAILABLE","message":"high demand"}}'),
+              { status: 503 },
+            );
+          }
+          return {
+            text: JSON.stringify([
+              {
+                id: "m1",
+                importance: "ALTA",
+                category: "PRAZO",
+                summary: "Aprovar orçamento até amanhã.",
+                reason: "Prazo amanhã.",
+                actions: ["Aprovar orçamento"],
+                deadlines: ["2026-12-10"],
+              },
+            ]),
+          };
+        },
+      },
+    } as unknown as GoogleGenAI;
+
+    const res = await classifyEmailsBatch("fake-key", [makeEmail("m1")], {
+      vipEmails: new Set(),
+      client: fallbackClient,
+      models: ["gemini-primary", "gemini-fallback"],
+    });
+
+    assert.deepEqual(triedModels, ["gemini-primary", "gemini-fallback"]);
+    assert.equal(res.get("m1")?.importance, "ALTA");
+    assert.equal(res.get("m1")?.summary, "Aprovar orçamento até amanhã.");
+  });
 });

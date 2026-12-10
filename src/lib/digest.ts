@@ -1,13 +1,22 @@
 import "server-only";
 import { getGeminiKey } from "./credentials";
 import { db } from "./db";
-import { classifyEmailsBatch, generateOverview } from "./gemini";
-import { fetchParsedMessagesByIds, listInboxMessageIds, type InboxPeriod } from "./gmail";
+import { generateOverview } from "./gemini";
+import {
+  fetchParsedMessagesByIds,
+  getInboxProfileHistoryId,
+  listInboxMessageIds,
+  type InboxPeriod,
+} from "./gmail";
 import { listImportanceSlugs } from "./importance-slugs";
-import type { ParsedEmail } from "./parser";
-import { applyPreTriageRules, type Category, type Importance } from "./rules";
-
-const CACHE_TTL_DAYS = 7;
+import type { Category, Importance } from "./rules";
+import {
+  CACHE_TTL_DAYS,
+  classifyAndPersistEmails,
+  isPendingAiSummary,
+  periodStartDate,
+  waitForActiveSync,
+} from "./sync";
 
 const IMPORTANCE_RANK: Record<Importance, number> = {
   ALTA: 0,
@@ -44,6 +53,8 @@ export type DigestActionItem = {
 export type DigestResponse = {
   period: InboxPeriod;
   generatedAt: string;
+  lastSyncedAt?: string | null;
+  syncStatus?: string;
   aiEnabled: boolean;
   aiWarning?: string;
   overview: string[];
@@ -64,11 +75,6 @@ function safeParseStringArray(raw: string): string[] {
   } catch {
     return [];
   }
-}
-
-function periodStartDate(period: InboxPeriod, now: Date): Date {
-  const days = period === "24h" ? 1 : period === "3d" ? 3 : 7;
-  return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 }
 
 function normalizeImportance(value: string | null): Importance {
@@ -93,6 +99,9 @@ export async function getDigestForUser(
   period: InboxPeriod,
   options?: { forceReclassify?: boolean },
 ): Promise<DigestResponse> {
+  // Evita duplicar trabalho caso uma sincronização em segundo plano esteja em andamento
+  await waitForActiveSync(userId);
+
   const now = new Date();
   const expiresAt = new Date(now.getTime() + CACHE_TTL_DAYS * 24 * 60 * 60 * 1000);
   const forceReclassify = Boolean(options?.forceReclassify);
@@ -102,7 +111,15 @@ export async function getDigestForUser(
     where: { userId, expiresAt: { lt: now } },
   });
 
-  const messageIds = await listInboxMessageIds(userId, period, 50);
+  const userRecord = await db.user.findUnique({
+    where: { id: userId },
+    select: { lastHistoryId: true, lastSyncedAt: true, syncStatus: true },
+  });
+
+  const [messageIds, profileHistoryId] = await Promise.all([
+    listInboxMessageIds(userId, period, 50),
+    userRecord?.lastHistoryId ? Promise.resolve(null) : getInboxProfileHistoryId(userId),
+  ]);
 
   const [existingRows, senderRules, importanceSlugs, geminiKey] = await Promise.all([
     messageIds.length > 0 && !forceReclassify
@@ -115,10 +132,14 @@ export async function getDigestForUser(
     getGeminiKey(userId),
   ]);
 
-  const existingIds = new Set(existingRows.map((r) => r.gmailMessageId));
+  const completedIds = new Set(
+    existingRows
+      .filter((r) => !(geminiKey && isPendingAiSummary(r)))
+      .map((r) => r.gmailMessageId),
+  );
   const missingIds = forceReclassify
     ? messageIds
-    : messageIds.filter((id) => !existingIds.has(id));
+    : messageIds.filter((id) => !completedIds.has(id));
 
   const vipEmails = new Set(
     senderRules.filter((r) => r.type === "VIP").map((r) => r.senderEmail.toLowerCase()),
@@ -135,142 +156,20 @@ export async function getDigestForUser(
 
   if (missingIds.length > 0) {
     const parsedEmails = await fetchParsedMessagesByIds(userId, missingIds);
-
-    const pendingForLlm: { email: ParsedEmail; forceHigh: boolean; vipReason?: string }[] = [];
-    const toPersist: {
-      email: ParsedEmail;
-      importance: Importance;
-      category: Category;
-      summary: string;
-      reason: string;
-      actions: string[];
-      deadlines: string[];
-      source: "REGRA" | "LLM";
-    }[] = [];
-
-    for (const email of parsedEmails) {
-      const decision = applyPreTriageRules(email, {
-        vipEmails,
-        ignoredEmails,
-        importanceSlugs,
-      });
-      if (decision.decided) {
-        toPersist.push({
-          email,
-          importance: decision.importance,
-          category: decision.category,
-          summary: decision.summary,
-          reason: decision.reason,
-          actions: decision.actions,
-          deadlines: decision.deadlines,
-          source: "REGRA",
-        });
-      } else {
-        pendingForLlm.push({
-          email,
-          forceHigh: decision.forceHigh,
-          vipReason: decision.vipReason,
-        });
-      }
+    const processed = await classifyAndPersistEmails({
+      userId,
+      parsedEmails,
+      vipEmails,
+      ignoredEmails,
+      importanceSlugs,
+      geminiKey,
+      now,
+      expiresAt,
+    });
+    newImportantCount = processed.importantCount;
+    if (processed.aiWarning) {
+      aiWarning = processed.aiWarning;
     }
-
-    let llmMap = new Map<string, Awaited<ReturnType<typeof classifyEmailsBatch>> extends Map<string, infer V> ? V : never>();
-
-    if (pendingForLlm.length > 0 && geminiKey) {
-      try {
-        llmMap = await classifyEmailsBatch(
-          geminiKey,
-          pendingForLlm.map((p) => p.email),
-          { vipEmails, importanceSlugs, now },
-        );
-      } catch (err) {
-        console.error(
-          "[digest] Falha na classificação Gemini:",
-          err instanceof Error ? err.message : err,
-        );
-        aiWarning =
-          "Não foi possível consultar o Gemini agora — exibindo e-mails sem resumo de IA.";
-      }
-    }
-
-    for (const item of pendingForLlm) {
-      const classified = llmMap.get(item.email.id);
-      if (classified) {
-        const importance: Importance = item.forceHigh ? "ALTA" : classified.importance;
-        const reason = item.forceHigh
-          ? `${item.vipReason} ${classified.reason}`.trim()
-          : classified.reason;
-
-        if (importance === "ALTA" || importance === "MEDIA") newImportantCount++;
-
-        toPersist.push({
-          email: item.email,
-          importance,
-          category: classified.category,
-          summary: classified.summary,
-          reason,
-          actions: classified.actions,
-          deadlines: classified.deadlines,
-          source: "LLM",
-        });
-      } else {
-        const importance: Importance = item.forceHigh ? "ALTA" : "MEDIA";
-        if (importance === "ALTA" || importance === "MEDIA") newImportantCount++;
-
-        toPersist.push({
-          email: item.email,
-          importance,
-          category: "INFORMATIVO",
-          summary: item.email.snippet || item.email.subject,
-          reason: item.forceHigh
-            ? "Remetente marcado como VIP."
-            : "Aguardando resumo por IA.",
-          actions: [],
-          deadlines: [],
-          source: "REGRA",
-        });
-      }
-    }
-
-    // Salva apenas metadados e resumos (nunca o corpo completo — RNF02)
-    await Promise.all(
-      toPersist.map((entry) =>
-        db.emailSummary.upsert({
-          where: {
-            userId_gmailMessageId: { userId, gmailMessageId: entry.email.id },
-          },
-          update: {
-            importance: entry.importance,
-            category: entry.category,
-            summary: entry.summary,
-            reason: entry.reason,
-            actions: JSON.stringify(entry.actions),
-            deadlines: JSON.stringify(entry.deadlines),
-            source: entry.source,
-            expiresAt,
-          },
-          create: {
-            userId,
-            gmailMessageId: entry.email.id,
-            threadId: entry.email.threadId,
-            from: entry.email.from,
-            subject: entry.email.subject,
-            snippet: entry.email.snippet,
-            receivedAt: new Date(entry.email.date),
-            labels: JSON.stringify(entry.email.labels),
-            hasAttachments: entry.email.hasAttachments,
-            importance: entry.importance,
-            category: entry.category,
-            summary: entry.summary,
-            reason: entry.reason,
-            actions: JSON.stringify(entry.actions),
-            deadlines: JSON.stringify(entry.deadlines),
-            source: entry.source,
-            expiresAt,
-          },
-        }),
-      ),
-    );
   }
 
   const finalRows =
@@ -401,12 +300,20 @@ export async function getDigestForUser(
 
   await db.user.update({
     where: { id: userId },
-    data: { lastSyncedAt: now, syncStatus: "OK" },
+    data: {
+      lastSyncedAt: now,
+      syncStatus: "OK",
+      ...(profileHistoryId && !userRecord?.lastHistoryId
+        ? { lastHistoryId: profileHistoryId }
+        : {}),
+    },
   });
 
   return {
     period,
     generatedAt: now.toISOString(),
+    lastSyncedAt: now.toISOString(),
+    syncStatus: "OK",
     aiEnabled: Boolean(geminiKey),
     aiWarning,
     overview,

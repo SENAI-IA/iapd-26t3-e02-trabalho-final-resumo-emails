@@ -129,6 +129,8 @@ async function DashboardContent({
         <EmailListClient
           initialSlackStatus={slackStatus}
           initialSlugs={importanceSlugs}
+          initialLastSyncedAt={user.lastSyncedAt ? user.lastSyncedAt.toISOString() : null}
+          initialSyncStatus={user.syncStatus}
           slackNotice={slackNotice}
           userFirstName={firstName}
           userEmail={user.email}

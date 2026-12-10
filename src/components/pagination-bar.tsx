@@ -16,7 +16,7 @@ function getPageRange(page: number, totalPages: number): (number | "...")[] {
   // Janela de 4 páginas ao redor da atual (1 à esquerda, 2 à direita).
   // Se bater no fim, recua o início para manter sempre 4 visíveis.
   let start = Math.max(1, page - 1);
-  let end = Math.min(totalPages, start + 3);
+  const end = Math.min(totalPages, start + 3);
   if (end === totalPages) start = Math.max(1, end - 3);
 
   const result: (number | "...")[] = [];
