@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { GmailAccessRevokedError } from "@/lib/google-oauth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import { syncUserEmails } from "@/lib/sync";
 
@@ -17,6 +18,18 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Sessão inválida ou Gmail não vinculado.", code: "UNAUTHENTICATED" },
       { status: 401 },
+    );
+  }
+
+  const rateLimit = checkRateLimit("syncManual", user.id);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: `Muitas sincronizações manuais em sequência. Aguarde ${rateLimit.retryAfterSeconds}s e tente novamente.`,
+        code: "RATE_LIMITED",
+        retryAfterSeconds: rateLimit.retryAfterSeconds,
+      },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
     );
   }
 

@@ -9,6 +9,7 @@ import {
   type InboxPeriod,
 } from "./gmail";
 import { listImportanceSlugs } from "./importance-slugs";
+import { getDigestConcurrencyController } from "./rate-limit";
 import type { Category, Importance } from "./rules";
 import {
   CACHE_TTL_DAYS,
@@ -99,12 +100,27 @@ export async function getDigestForUser(
   period: InboxPeriod,
   options?: { forceReclassify?: boolean },
 ): Promise<DigestResponse> {
+  const forceReclassify = Boolean(options?.forceReclassify);
+  const lockKey = forceReclassify ? `${period}:reclassify` : period;
+
+  return getDigestConcurrencyController().run(
+    userId,
+    lockKey,
+    () => runDigestForUser(userId, period, forceReclassify),
+    { exclusive: forceReclassify },
+  );
+}
+
+async function runDigestForUser(
+  userId: string,
+  period: InboxPeriod,
+  forceReclassify: boolean,
+): Promise<DigestResponse> {
   // Evita duplicar trabalho caso uma sincronização em segundo plano esteja em andamento
   await waitForActiveSync(userId);
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + CACHE_TTL_DAYS * 24 * 60 * 60 * 1000);
-  const forceReclassify = Boolean(options?.forceReclassify);
 
   // Remove entradas expiradas deste usuário (RNF02)
   await db.emailSummary.deleteMany({
