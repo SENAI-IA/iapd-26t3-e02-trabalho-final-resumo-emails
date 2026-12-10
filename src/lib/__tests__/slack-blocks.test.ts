@@ -196,6 +196,23 @@ describe("slack-blocks", () => {
     assert.ok(single.includes("*📌 Ações:*\\n• "));
   });
 
+  it("mostra o horário de recebimento no fuso de Brasília mesmo com o servidor em UTC", () => {
+    const originalTz = process.env.TZ;
+    process.env.TZ = "UTC";
+    try {
+      const payload = buildEmailSlackBlocks(
+        { ...sampleEmail, receivedAt: "2026-12-10T19:51:00.000Z" },
+        "user@gmail.com",
+      );
+      const serialized = JSON.stringify(payload.blocks);
+      assert.ok(serialized.includes("10/12, 16:51"), "19:51 UTC deve aparecer como 16:51 (UTC-3)");
+      assert.ok(!serialized.includes("19:51"));
+    } finally {
+      if (originalTz === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTz;
+    }
+  });
+
   it("truncateMultiline corta textos longos sem perder as quebras de linha", () => {
     assert.equal(truncateMultiline("a   b\n\n\n\nc  ", 100), "a b\n\nc");
     assert.equal(truncateMultiline("linha1\nlinha2\nlinha3", 10), "linha1\nli…");
