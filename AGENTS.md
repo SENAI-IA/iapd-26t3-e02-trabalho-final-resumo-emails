@@ -1,3 +1,13 @@
+# EmailHub — instruções para agentes de IA
+
+Antes de qualquer tarefa, leia:
+
+1. [`docs/STEERING.md`](docs/STEERING.md): regras de código, segurança, testes e Git deste projeto.
+2. [`docs/ESPECIFICACAO.md`](docs/ESPECIFICACAO.md): requisitos do produto.
+3. [`.claude/skills/`](.claude/skills/): fluxos recorrentes (correção de segurança, depuração do sync, relatório de cobertura).
+
+Os blocos abaixo são gerados automaticamente pelo `next dev`; não os edite.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
