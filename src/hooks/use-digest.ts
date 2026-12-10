@@ -92,14 +92,18 @@ export function useDigest(options?: UseDigestOptions): UseDigestReturn {
 
     async function fetchDigest() {
       try {
-        const url = reclassifyNext
-          ? `/api/digest?period=${period}&reclassify=true`
-          : `/api/digest?period=${period}`;
-
-        const res = await fetch(url, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
+        const res = reclassifyNext
+          ? await fetch("/api/digest", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ period, reclassify: true }),
+              cache: "no-store",
+              signal: controller.signal,
+            })
+          : await fetch(`/api/digest?period=${period}`, {
+              cache: "no-store",
+              signal: controller.signal,
+            });
 
         const body = (await res.json()) as DigestResponse & { error?: string; code?: string };
 
@@ -107,7 +111,9 @@ export function useDigest(options?: UseDigestOptions): UseDigestReturn {
 
         if (!res.ok) {
           const revoked = res.status === 401 || body.code === "GMAIL_REVOKED";
-          setSyncStatus(revoked ? "DESVINCULADO" : "ERRO");
+          if (res.status !== 429) {
+            setSyncStatus(revoked ? "DESVINCULADO" : "ERRO");
+          }
           setLiveError(null);
           setResult({
             key: requestKey,
@@ -333,7 +339,7 @@ export function useDigest(options?: UseDigestOptions): UseDigestReturn {
 
       if (!res.ok) {
         const revoked = res.status === 401 || body.code === "GMAIL_REVOKED";
-        setSyncStatus(revoked ? "DESVINCULADO" : "ERRO");
+        setSyncStatus(revoked ? "DESVINCULADO" : res.status === 429 ? "OK" : "ERRO");
         setLiveError({
           message: body.error ?? "Não foi possível sincronizar os e-mails.",
           revoked,

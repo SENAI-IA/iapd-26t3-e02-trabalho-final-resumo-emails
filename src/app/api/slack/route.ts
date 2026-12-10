@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import {
   getSlackStatus,
@@ -36,6 +37,18 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Sessão inválida ou Gmail não vinculado.", code: "UNAUTHENTICATED" },
       { status: 401 },
+    );
+  }
+
+  const rateLimit = checkRateLimit("slackLinkTest", user.id);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: `Muitas tentativas de vinculação/teste do Slack. Aguarde ${rateLimit.retryAfterSeconds}s e tente novamente.`,
+        code: "RATE_LIMITED",
+        retryAfterSeconds: rateLimit.retryAfterSeconds,
+      },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
     );
   }
 

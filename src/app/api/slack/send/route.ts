@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { getDigestForUser, type DigestEmailItem } from "@/lib/digest";
 import { GmailAccessRevokedError } from "@/lib/google-oauth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import type { Category, Importance } from "@/lib/rules";
 import { getCurrentUser } from "@/lib/session";
 import {
@@ -62,6 +63,18 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Sessão inválida ou Gmail não vinculado.", code: "UNAUTHENTICATED" },
       { status: 401 },
+    );
+  }
+
+  const rateLimit = checkRateLimit("slackSend", user.id);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: `Limite de envios para o Slack atingido. Aguarde ${rateLimit.retryAfterSeconds}s e tente novamente.`,
+        code: "RATE_LIMITED",
+        retryAfterSeconds: rateLimit.retryAfterSeconds,
+      },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
     );
   }
 
