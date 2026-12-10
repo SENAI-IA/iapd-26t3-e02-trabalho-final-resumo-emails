@@ -176,4 +176,34 @@ describe("slack", () => {
     assert.equal(err.name, "SlackNotLinkedError");
     assert.match(err.message, /Slack não vinculado/i);
   });
+  it("chama o Slack com timeout e sem seguir redirecionamentos, convertendo falhas em SlackDeliveryError", async () => {
+    const validUrl = "https://hooks.slack.com/services/T123/B456/SECRET789";
+    const payload = buildSlackTestMessage("user@gmail.com");
+
+    let capturedInit: RequestInit | undefined;
+    globalThis.fetch = (async (_input, init) => {
+      capturedInit = init;
+      return new Response("ok", { status: 200 });
+    }) as typeof fetch;
+
+    await postToSlackWebhook(validUrl, payload);
+    assert.equal(capturedInit?.redirect, "error");
+    assert.ok(capturedInit?.signal instanceof AbortSignal);
+
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }) as typeof fetch;
+    await assert.rejects(
+      () => postToSlackWebhook(validUrl, payload),
+      (err: unknown) => err instanceof SlackDeliveryError && /não respondeu/.test(err.message),
+    );
+
+    globalThis.fetch = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    await assert.rejects(
+      () => postToSlackWebhook(validUrl, payload),
+      (err: unknown) => err instanceof SlackDeliveryError && /Falha de rede/.test(err.message),
+    );
+  });
 });

@@ -78,4 +78,18 @@ describe("crypto (AES-256-GCM)", () => {
     setValidEnv(randomBytes(32).toString("base64"));
     assert.throws(() => decrypt(encrypted));
   });
+  it("rejeita payload fora do formato iv.tag.dados e tag de autenticação truncada", () => {
+    const encrypted = encrypt("segredo-protegido");
+    const [iv, tag, data] = encrypted.split(".");
+
+    assert.throws(() => decrypt(`${iv}.${data}`), /formato inválido/);
+    assert.throws(() => decrypt(`${encrypted}.extra`), /formato inválido/);
+
+    // Tag de 4 bytes: sem checar o tamanho, o GCM aceitaria uma tag curta
+    const shortTag = Buffer.from(tag, "base64url").subarray(0, 4).toString("base64url");
+    assert.throws(() => decrypt([iv, shortTag, data].join(".")), /tamanho inválido/);
+
+    const shortIv = Buffer.from(iv, "base64url").subarray(0, 8).toString("base64url");
+    assert.throws(() => decrypt([shortIv, tag, data].join(".")), /tamanho inválido/);
+  });
 });
