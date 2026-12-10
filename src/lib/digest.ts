@@ -3,6 +3,7 @@ import { getGeminiKey } from "./credentials";
 import { db } from "./db";
 import { classifyEmailsBatch, generateOverview } from "./gemini";
 import { fetchParsedMessagesByIds, listInboxMessageIds, type InboxPeriod } from "./gmail";
+import { listImportanceSlugs } from "./importance-slugs";
 import type { ParsedEmail } from "./parser";
 import { applyPreTriageRules, type Category, type Importance } from "./rules";
 
@@ -90,9 +91,11 @@ function normalizeCategory(value: string | null): Category {
 export async function getDigestForUser(
   userId: string,
   period: InboxPeriod,
+  options?: { forceReclassify?: boolean },
 ): Promise<DigestResponse> {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + CACHE_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const forceReclassify = Boolean(options?.forceReclassify);
 
   // Remove entradas expiradas deste usuário (RNF02)
   await db.emailSummary.deleteMany({
@@ -101,18 +104,21 @@ export async function getDigestForUser(
 
   const messageIds = await listInboxMessageIds(userId, period, 50);
 
-  const [existingRows, senderRules, geminiKey] = await Promise.all([
-    messageIds.length > 0
+  const [existingRows, senderRules, importanceSlugs, geminiKey] = await Promise.all([
+    messageIds.length > 0 && !forceReclassify
       ? db.emailSummary.findMany({
           where: { userId, gmailMessageId: { in: messageIds } },
         })
       : Promise.resolve([]),
     db.senderRule.findMany({ where: { userId } }),
+    listImportanceSlugs(userId),
     getGeminiKey(userId),
   ]);
 
   const existingIds = new Set(existingRows.map((r) => r.gmailMessageId));
-  const missingIds = messageIds.filter((id) => !existingIds.has(id));
+  const missingIds = forceReclassify
+    ? messageIds
+    : messageIds.filter((id) => !existingIds.has(id));
 
   const vipEmails = new Set(
     senderRules.filter((r) => r.type === "VIP").map((r) => r.senderEmail.toLowerCase()),
@@ -143,7 +149,11 @@ export async function getDigestForUser(
     }[] = [];
 
     for (const email of parsedEmails) {
-      const decision = applyPreTriageRules(email, { vipEmails, ignoredEmails });
+      const decision = applyPreTriageRules(email, {
+        vipEmails,
+        ignoredEmails,
+        importanceSlugs,
+      });
       if (decision.decided) {
         toPersist.push({
           email,
@@ -171,7 +181,7 @@ export async function getDigestForUser(
         llmMap = await classifyEmailsBatch(
           geminiKey,
           pendingForLlm.map((p) => p.email),
-          { vipEmails, now },
+          { vipEmails, importanceSlugs, now },
         );
       } catch (err) {
         console.error(
@@ -344,6 +354,7 @@ export async function getDigestForUser(
     });
 
     const digestFresh =
+      !forceReclassify &&
       latestDigest &&
       newImportantCount === 0 &&
       now.getTime() - latestDigest.createdAt.getTime() < 15 * 60 * 1000;

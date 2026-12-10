@@ -32,6 +32,7 @@ model User {
   googleCredential UserGoogleCredential?
   apiKeys          UserApiKey[]
   slackIntegration SlackIntegration?
+  importanceSlugs  ImportanceSlug[]
 }
 
 /// Tokens OAuth do Google (criptografados com TOKEN_ENCRYPTION_KEY)
@@ -143,4 +144,19 @@ model SlackIntegration {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Slugs configurados pelo usuario para ajudar o Gemini a definir a importancia dos e-mails
+model ImportanceSlug {
+  id         String   @id @default(cuid())
+  userId     String
+  slug       String
+  // ALTA | MEDIA | BAIXA
+  importance String   @default("ALTA")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, slug])
+  @@index([userId])
 }

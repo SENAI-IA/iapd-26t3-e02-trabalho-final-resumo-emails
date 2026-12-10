@@ -19,9 +19,10 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const parsed = periodSchema.safeParse(searchParams.get("period") ?? undefined);
   const period: InboxPeriod = parsed.success ? parsed.data : "24h";
+  const forceReclassify = searchParams.get("reclassify") === "true";
 
   try {
-    const digest = await getDigestForUser(user.id, period);
+    const digest = await getDigestForUser(user.id, period, { forceReclassify });
     return NextResponse.json(digest);
   } catch (err) {
     if (err instanceof GmailAccessRevokedError) {

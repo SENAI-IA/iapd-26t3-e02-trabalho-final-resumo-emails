@@ -1,4 +1,5 @@
 import type { ParsedEmail } from "./parser";
+import { slugMatchesText, type ImportanceSlugRule } from "./slug-utils";
 
 export type Importance = "ALTA" | "MEDIA" | "BAIXA";
 
@@ -18,6 +19,7 @@ export type PreTriageInput = Pick<
 export type PreTriageContext = {
   vipEmails: ReadonlySet<string>;
   ignoredEmails: ReadonlySet<string>;
+  importanceSlugs?: readonly ImportanceSlugRule[];
 };
 
 export type PreTriageDecision =
@@ -76,6 +78,20 @@ export function applyPreTriageRules(
       forceHigh: true,
       vipReason: "Remetente marcado como VIP.",
     };
+  }
+
+  // Se o e-mail corresponde a um slug de prioridade ALTA ou MEDIA configurado pelo usuário,
+  // encaminha ao Gemini em vez de descartar por regras genéricas (promoção, newsletter, etc.)
+  const prioritySlugs = (ctx.importanceSlugs ?? []).filter(
+    (s) => s.importance === "ALTA" || s.importance === "MEDIA",
+  );
+  if (
+    prioritySlugs.length > 0 &&
+    prioritySlugs.some(
+      (s) => slugMatchesText(s.slug, email.subject) || slugMatchesText(s.slug, email.snippet),
+    )
+  ) {
+    return { decided: false, forceHigh: false };
   }
 
   if (email.labels.includes("CATEGORY_PROMOTIONS")) {

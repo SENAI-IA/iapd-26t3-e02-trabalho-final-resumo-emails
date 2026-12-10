@@ -3,6 +3,7 @@ import { GoogleGenAI, Type, type Schema } from "@google/genai";
 import { z } from "zod";
 import type { ParsedEmail } from "./parser";
 import type { Category, Importance } from "./rules";
+import { formatSlugsForPrompt, type ImportanceSlugRule } from "./slug-utils";
 
 const MODEL = "gemini-4-hydrogen";
 const BATCH_SIZE = 20;
@@ -69,6 +70,7 @@ Critérios de importância:
 - ALTA: pedido direto ao usuário (pergunta, solicitação, aprovação), prazo próximo (<= 3 dias), evento/reunião importante, assunto financeiro/contas a pagar, segurança da conta, jurídico, ou remetente VIP.
 - MEDIA: comunicados relevantes de trabalho/estudo sem urgência imediata, atualizações úteis de projetos, confirmações importantes.
 - BAIXA: newsletters, promoções, notificações automáticas sem ação necessária, avisos genéricos.
+- Slugs de prioridade do usuário: quando o usuário configurar slugs (palavras-chave/tópicos) para ALTA, MEDIA ou BAIXA, use-os como forte referência para definir a importância sempre que o assunto, remetente ou corpo mencionar o slug ou variações naturais (espaços, acentos ou termos equivalentes). Quando um slug influenciar a decisão, mencione-o brevemente em reason.
 
 Regras de saída:
 - Responda SOMENTE no JSON especificado.
@@ -97,8 +99,10 @@ function formatBatchPrompt(
   emails: ParsedEmail[],
   nowIso: string,
   vipEmails: ReadonlySet<string>,
+  importanceSlugs: readonly ImportanceSlugRule[],
 ): string {
   const vipList = vipEmails.size > 0 ? Array.from(vipEmails).join(", ") : "(nenhum)";
+  const slugsSection = formatSlugsForPrompt(importanceSlugs);
   const blocks = emails.map(
     (e) =>
       `<email id="${e.id}">
@@ -113,6 +117,8 @@ ${escapeXmlTags(e.body || e.snippet)}
 
   return `Data atual: ${nowIso}
 Remetentes VIP: ${vipList}
+Slugs de importância configurados pelo usuário:
+${slugsSection}
 
 Classifique e resuma os ${emails.length} e-mails abaixo:
 
@@ -124,8 +130,9 @@ async function classifySingleBatch(
   emails: ParsedEmail[],
   nowIso: string,
   vipEmails: ReadonlySet<string>,
+  importanceSlugs: readonly ImportanceSlugRule[],
 ): Promise<Map<string, GeminiClassification>> {
-  const prompt = formatBatchPrompt(emails, nowIso, vipEmails);
+  const prompt = formatBatchPrompt(emails, nowIso, vipEmails, importanceSlugs);
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await client.models.generateContent({
@@ -163,17 +170,22 @@ async function classifySingleBatch(
 export async function classifyEmailsBatch(
   apiKey: string,
   emails: ParsedEmail[],
-  options: { vipEmails: ReadonlySet<string>; now?: Date },
+  options: {
+    vipEmails: ReadonlySet<string>;
+    importanceSlugs?: readonly ImportanceSlugRule[];
+    now?: Date;
+  },
 ): Promise<Map<string, GeminiClassification>> {
   const result = new Map<string, GeminiClassification>();
   if (emails.length === 0) return result;
 
   const client = createGeminiClient(apiKey);
   const nowIso = (options.now ?? new Date()).toISOString();
+  const slugs = options.importanceSlugs ?? [];
 
   for (let i = 0; i < emails.length; i += BATCH_SIZE) {
     const chunk = emails.slice(i, i + BATCH_SIZE);
-    const chunkMap = await classifySingleBatch(client, chunk, nowIso, options.vipEmails);
+    const chunkMap = await classifySingleBatch(client, chunk, nowIso, options.vipEmails, slugs);
     for (const [id, value] of chunkMap) {
       result.set(id, value);
     }

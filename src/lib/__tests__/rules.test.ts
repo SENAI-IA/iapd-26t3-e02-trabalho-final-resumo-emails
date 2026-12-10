@@ -94,4 +94,21 @@ describe("rules", () => {
       assert.equal(res.forceHigh, false);
     }
   });
+
+  it("encaminha ao LLM e-mail promocional ou newsletter que corresponda a um slug de prioridade", () => {
+    const res = applyPreTriageRules(
+      {
+        ...baseEmail,
+        subject: "Novidades do Projeto Alpha",
+        labels: ["INBOX", "CATEGORY_PROMOTIONS"],
+        listUnsubscribe: "<mailto:unsub@news.com>",
+      },
+      {
+        vipEmails: new Set(),
+        ignoredEmails: new Set(),
+        importanceSlugs: [{ slug: "projeto-alpha", importance: "ALTA" }],
+      },
+    );
+    assert.equal(res.decided, false);
+  });
 });
