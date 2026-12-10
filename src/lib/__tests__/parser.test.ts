@@ -9,6 +9,7 @@ import {
   getHeader,
   parseDateIso,
   parseGmailMessage,
+  parseGmailMessagesSafely,
   stripHtml,
 } from "../parser";
 
@@ -33,6 +34,49 @@ describe("parser", () => {
       decodeHtmlEntities("&lt;tag&gt; &apos;ok&apos; &#9733; &#x2713;"),
       "<tag> 'ok' ★ ✓",
     );
+  });
+
+  it("substitui entidades numéricas fora da faixa Unicode por U+FFFD sem lançar erro", () => {
+    assert.equal(decodeHtmlEntities("a&#1114112;b"), "a\uFFFDb");
+    assert.equal(decodeHtmlEntities("a&#x110000;b"), "a\uFFFDb");
+    assert.equal(decodeHtmlEntities("a&#99999999999999999999;b"), "a\uFFFDb");
+    assert.equal(decodeHtmlEntities("a&#xFFFFFFFFFFFF;b"), "a\uFFFDb");
+    assert.equal(decodeHtmlEntities("&#1114111;"), String.fromCodePoint(0x10ffff));
+  });
+
+  it("não derruba o parse de um e-mail HTML com entidade numérica inválida", () => {
+    const html = Buffer.from("<p>Oi &#1114112; mundo</p>").toString("base64url");
+    const parsed = parseGmailMessage({
+      id: "bad",
+      threadId: "t",
+      payload: {
+        mimeType: "text/html",
+        headers: [{ name: "Subject", value: "teste" }],
+        body: { data: html },
+      },
+    });
+    assert.match(parsed.body, /Oi \uFFFD mundo/);
+  });
+
+  it("isola falhas de parse por mensagem sem descartar as demais", () => {
+    const errors: string[] = [];
+    const result = parseGmailMessagesSafely(
+      [
+        { id: "ok1", threadId: "t" },
+        { id: "boom", threadId: "t" },
+        { id: "ok2", threadId: "t" },
+      ],
+      (m) => {
+        if (m.id === "boom") throw new RangeError("Invalid code point");
+        return parseGmailMessage(m);
+      },
+      (id) => errors.push(id),
+    );
+    assert.deepEqual(
+      result.map((e) => e.id),
+      ["ok1", "ok2"],
+    );
+    assert.deepEqual(errors, ["boom"]);
   });
 
   it("remove citações, histórico de resposta e assinatura", () => {
