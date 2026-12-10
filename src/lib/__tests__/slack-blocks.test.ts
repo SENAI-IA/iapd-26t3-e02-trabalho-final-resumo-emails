@@ -152,6 +152,38 @@ describe("slack-blocks", () => {
     assert.ok(!serialized.includes("📌 Ações:"));
   });
 
+  it("escapa prazos fora do formato de data no e-mail individual e no digest", () => {
+    const hostile = { ...sampleEmail, deadlines: ["<!channel>", "2026-12-25"] };
+    const emailPayload = JSON.stringify(buildEmailSlackBlocks(hostile, "user@gmail.com").blocks);
+    assert.ok(!emailPayload.includes("<!channel>"));
+    assert.ok(emailPayload.includes("&lt;!channel&gt;"));
+    assert.ok(emailPayload.includes("25/12/2026"));
+
+    const digest: DigestResponse = {
+      period: "24h",
+      generatedAt: "2026-12-09T20:00:00.000Z",
+      aiEnabled: true,
+      lastSyncedAt: null,
+      syncStatus: "OK",
+      overview: [],
+      stats: { total: 1, alta: 1, media: 0, baixa: 0 },
+      actionItems: [
+        {
+          emailId: hostile.id,
+          from: hostile.from,
+          subject: hostile.subject,
+          text: "Pagar",
+          deadline: "<!here>",
+          gmailUrl: hostile.gmailUrl,
+        },
+      ],
+      emails: [hostile],
+    };
+    const digestPayload = JSON.stringify(buildDigestSlackBlocks(digest, "user@gmail.com").blocks);
+    assert.ok(!digestPayload.includes("<!channel>"));
+    assert.ok(!digestPayload.includes("<!here>"));
+  });
+
   it("formata prazo YYYY-MM-DD para DD/MM/YYYY e preserva formatos livres", () => {
     const payload = buildEmailSlackBlocks(
       { ...sampleEmail, deadlines: ["2026-12-25", "próxima sexta"] },
