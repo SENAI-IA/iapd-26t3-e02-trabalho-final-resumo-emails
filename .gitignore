@@ -47,3 +47,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# config local do app Claude (prévia do dev server)
+/.claude/launch.json
