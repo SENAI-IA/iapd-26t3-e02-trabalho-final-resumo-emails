@@ -19,7 +19,7 @@ Documentação completa dos requisitos e roadmap: [docs/ESPECIFICACAO.md](docs/E
 
 ## Como rodar localmente
 
-### 1. Configurar Google Cloud
+### 1. Configurar Google Cloud Console
 1. Crie um projeto no [Google Cloud Console](https://console.cloud.google.com/).
 2. Ative a **Gmail API**.
 3. Configure a **Tela de consentimento OAuth** (Externo, modo Teste) e adicione o seu e-mail em **Usuários de teste**.
