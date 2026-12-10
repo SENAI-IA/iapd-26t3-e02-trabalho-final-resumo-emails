@@ -5,8 +5,11 @@
 | Item | Valor |
 |---|---|
 | Projeto | iapd-26t3-e02-emailhub |
-| Versão do documento | 0.4 (credenciais próprias do Google Cloud + Gemini por usuário no roadmap) |
-| Data | 07/12/2026 |
+| Versão do documento | 0.5 (alinhado ao código da Sprint 3: Slack Block Kit, Slugs de importância, stack real e `STEERING.md`) |
+| Data | 10/12/2026 |
+
+> [!NOTE]
+> Para padrões de código, stack fixa, guardrails de segurança, testes e fluxo de Git, consulte também [`docs/STEERING.md`](STEERING.md). Em caso de divergência técnica, `docs/STEERING.md` prevalece sobre trechos legados.
 
 ---
 
@@ -36,7 +39,7 @@ Oferecer um painel único que:
 | Credenciais | MVP: **um** projeto Google Cloud (OAuth Client ID/Secret) e **uma** chave Gemini, no `.env.local`. **Futuro:** cada usuário cadastra **as próprias credenciais OAuth do Google Cloud e a própria chave Gemini** (ver seção 14). |
 
 ### 1.3 Escopo
-**Dentro do escopo (MVP):** login Google, leitura da caixa de entrada, classificação de importância, resumo por e-mail, resumo geral do período, extração de ações/prazos, filtros, link para abrir o e-mail no Gmail.
+**Dentro do escopo (MVP):** login Google, leitura da caixa de entrada, classificação de importância, resumo por e-mail, resumo geral do período, extração de ações/prazos, filtros e paginação, slugs de importância personalizados, envio de resumos ao Slack (Block Kit), link para abrir o e-mail no Gmail.
 
 **Fora do escopo (MVP):** enviar/responder/apagar e-mails, suporte a outros provedores (Outlook, IMAP), app mobile nativo, múltiplas contas por usuário.
 
@@ -70,8 +73,10 @@ Oferecer um painel único que:
 | RF18 | O resumo geral (RF08) é regenerado automaticamente sempre que entrar um novo e-mail de importância Alta ou Média. | Média |
 | RF19 | **Notificação do navegador:** quando um novo e-mail for classificado como **Alta**, exibir notificação nativa (título = remetente, corpo = resumo). Clicar abre o painel no e-mail. Permissão pedida por botão "Ativar notificações" (nunca automaticamente ao abrir). Pode ser desligada em Configurações. | Alta |
 | RF20 | Cada usuário vincula **uma única conta Gmail**; vincular outra conta substitui a anterior (após confirmação) e apaga os dados da antiga. | Média |
+| RF21 | **Integração com Slack (Block Kit):** vincular um canal via Incoming Webhook (funciona em `localhost`) ou OAuth 2.0 (`incoming-webhook`), enviar mensagem de teste, enviar o resumo geral do período ou o resumo individual de um e-mail formatado em Block Kit, e desvincular a integração. | Média |
+| RF22 | **Slugs de importância personalizados:** cadastrar, atualizar e remover palavras-chave/tópicos (`slug`) associados a `ALTA`, `MEDIA` ou `BAIXA` (2–50 caracteres, normalizados em minúsculas/sem acento/com hífens, até 50 por usuário) para orientar a pré-triagem e o Gemini, com opção de reclassificar os e-mails do período atual. | Média |
 
-### 2.1 Critérios de importância (base para o prompt / regras)
+### 2.1 Critérios de importância e ordem de pré-triagem (`src/lib/rules.ts`)
 Considerar **Alta** quando houver:
 - Pedido direto ao usuário (pergunta, solicitação, aprovação).
 - Prazo próximo (≤ 3 dias) ou evento/reunião.
@@ -80,7 +85,18 @@ Considerar **Alta** quando houver:
 
 Considerar **Baixa** quando: newsletter, promoção, notificação automática de redes sociais, e-mails com `List-Unsubscribe`, labels `CATEGORY_PROMOTIONS` / `CATEGORY_SOCIAL`.
 
-> Estratégia híbrida: **regras determinísticas** (labels do Gmail, VIP/ignorar, headers) fazem uma pré-triagem barata; o **LLM** processa apenas o que não foi decidido pelas regras, reduzindo custo.
+> Estratégia híbrida: **regras determinísticas** (`applyPreTriageRules`) fazem uma pré-triagem barata; o **LLM** processa apenas o que não foi decidido pelas regras, reduzindo custo.
+
+**Ordem exata de precedência na pré-triagem:**
+1. **Remetente em `IGNORAR`** → decidido por `REGRA` (`BAIXA` / `INFORMATIVO`).
+2. **Remetente em `VIP`** → encaminhado ao LLM com `forceHigh: true` (gera resumo/ações, mas garante importância `ALTA`).
+3. **Slug do usuário com importância `ALTA` ou `MEDIA`** correspondendo ao assunto ou snippet (match por palavra/frase normalizada sem acentos, tratando `-` como espaço) → encaminhado ao LLM (não é descartado pelas regras genéricas abaixo).
+4. **Label `CATEGORY_PROMOTIONS`** → decidido por `REGRA` (`BAIXA` / `NEWSLETTER`).
+5. **Label `CATEGORY_SOCIAL`** → decidido por `REGRA` (`BAIXA` / `NOTIFICACAO`).
+6. **Assunto com palavra-chave crítica** (`fatura`, `boleto`, `vencimento`, `pagamento`, `cobrança`, `nota fiscal`, `pix`, `alerta de segurança`, `código de verificação`, `redefinição de senha`, `prazo`, `urgente`, `reunião`, `convite`, `entrevista`, `contrato`, `aprovação`, `entrega`) → encaminhado ao LLM mesmo que tenha `List-Unsubscribe` ou cabeçalhos automáticos.
+7. **Cabeçalho `List-Unsubscribe`** → decidido por `REGRA` (`BAIXA` / `NEWSLETTER`).
+8. **Cabeçalhos automáticos** (`Auto-Submitted: auto-generated|auto-replied` ou `Precedence: bulk|list`) → decidido por `REGRA` (`BAIXA` / `NOTIFICACAO`).
+9. **Demais casos** → encaminhados ao Gemini em lote.
 
 ---
 
@@ -111,58 +127,92 @@ flowchart LR
     BE --> DB[("Banco de dados")]
 ```
 
-### 4.1 Stack sugerida
+### 4.1 Stack adotada
+> Detalhes e restrições obrigatórias da stack estão consolidados em [`docs/STEERING.md`](STEERING.md).
+
 | Camada | Tecnologia |
 |---|---|
-| Framework | **Next.js 15 (App Router) + TypeScript** (modo `strict`) |
-| UI | React + Tailwind CSS + shadcn/ui |
-| Dados no cliente | TanStack Query (ou SWR) com `refetchInterval: 60000` e `refetchOnWindowFocus` |
-| Autenticação | **Fluxo OAuth próprio** com `google-auth-library` (`access_type=offline`, `prompt=consent` para obter **refresh token**) + sessão em cookie criptografado (`iron-session`). Motivo: o Auth.js fixa as credenciais do Google na configuração, e no futuro cada usuário terá as suas (seção 14). |
-| Back-end | Route Handlers do Next.js (`app/api/**/route.ts`) + Server Actions |
-| Integração e-mail | `googleapis` (Gmail API v1) |
-| IA | **Gemini API** via SDK `@google/genai` — modelo `gemini-2.5-flash` com `responseSchema` (JSON estruturado) |
-| Validação | Zod |
-| Banco | **SQLite** (arquivo local `prisma/dev.db`) + Prisma — trocar por PostgreSQL só se publicar |
-| Agendamento | **`node-cron`** iniciado em `src/instrumentation.ts` (roda dentro do próprio servidor Next.js a cada 15 min) |
-| Notificações | **Notification API** do navegador, disparada pelo polling do painel |
+| Framework | **Next.js 16 (App Router) + TypeScript** (modo `strict`, `cacheComponents` ativo) |
+| Proteção de rotas | **`src/proxy.ts`** (substitui `middleware.ts` no Next 16) + validação da sessão no banco |
+| UI | React 19 + **Tailwind CSS 4** (sem shadcn/ui) |
+| Dados no cliente | **Hooks React nativos** (`src/hooks/use-digest.ts`, `use-email-filters.ts`, `use-slack-send.ts`) com `fetch`, polling de 60 s e revalidação ao focar a aba |
+| Autenticação | **Fluxo OAuth próprio** com `google-auth-library` (`access_type=offline`, `prompt=consent`, `state` + PKCE S256) + sessão em cookie selado (`iron-session`). Motivo: o Auth.js fixa as credenciais do Google na configuração, e no futuro cada usuário terá as suas (seção 14). |
+| Back-end | Route Handlers finos em `src/app/api/**/route.ts` delegando regras de negócio para `src/lib/` (módulos server-side com `import "server-only"`) |
+| Integração e-mail | `@googleapis/gmail` (Gmail API v1) |
+| Integração Slack | Incoming Webhook oficial (`https://hooks.slack.com/services/...`) ou OAuth 2.0 (`incoming-webhook`), payloads em **Block Kit** |
+| IA | **Gemini API** via SDK `@google/genai` com `responseSchema` (JSON estruturado) e cadeia de fallback (`GEMINI_MODEL` opcional → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-4-hydrogen`) |
+| Validação | `zod` (entrada de rotas, variáveis de ambiente e respostas da IA) |
+| Banco | **SQLite** (`file:./prisma/dev.db`) + **Prisma 7** via `@prisma/adapter-libsql` (client gerado em `src/generated/prisma`) — trocar por PostgreSQL só se publicar |
+| Agendamento | **`node-cron`** iniciado em `src/instrumentation.ts` (apenas quando `NEXT_RUNTIME === "nodejs"`, padrão a cada 15 min) |
+| Testes | **`node:test` + `tsx`** (`--conditions=react-server`), cobertura mínima de 60% em `src/lib` |
+| Notificações | **Notification API** do navegador (planejada para a Sprint 4) |
 | Execução | Local: `npm run dev` (desenvolvimento) ou `npm run build && npm start` |
 
 ### 4.1.1 Estrutura de pastas
 ```
 src/
   app/
-    page.tsx                    # landing / vincular Gmail
-    dashboard/page.tsx          # painel (protegido)
-    settings/page.tsx           # VIP, ignorados, apagar dados
+    page.tsx                          # landing / vincular Gmail
+    dashboard/page.tsx                # painel (protegido)
+    settings/page.tsx                 # [Sprint 4] VIP, ignorados, notificações, apagar dados
     api/
-      auth/login/route.ts         # gera URL de consentimento e redireciona
-      auth/callback/route.ts      # troca code por tokens, cria sessão
-      auth/logout/route.ts
-      digest/route.ts
-      digest/status/route.ts
-      sync/route.ts
-      rules/route.ts
-      feedback/route.ts
-      account/route.ts
-  lib/
-    credentials.ts              # resolve credenciais Google/Gemini (MVP: .env; futuro: por usuário)
-    google-oauth.ts             # createOAuthClient(creds), URL de login, troca de code, refresh
-    session.ts                  # iron-session (cookie criptografado)
-    gmail.ts                    # cliente Gmail, list/get/history
-    parser.ts                   # MIME -> texto limpo
-    rules.ts                    # pré-triagem determinística
-    gemini.ts                   # classificação e resumo geral
-    sync.ts                     # orquestra a sincronização de um usuário
-    crypto.ts                   # criptografia dos tokens
-    db.ts                       # Prisma client
-    scheduler.ts                # agenda node-cron (15 min) -> syncAllUsers()
+      auth/login/route.ts             # gera URL de consentimento (state + PKCE) e redireciona
+      auth/callback/route.ts          # valida state, troca code por tokens, cria sessão e dispara sync
+      auth/logout/route.ts            # encerra sessão
+      emails/route.ts                 # listagem direta de e-mails do Gmail por período
+      digest/route.ts                 # resumo geral + lista de e-mails (aceita ?reclassify=true)
+      digest/status/route.ts          # status leve para polling de 60 s
+      sync/route.ts                   # força sincronização do usuário (aceita period e forceFull)
+      settings/slugs/route.ts         # CRUD de slugs de importância (GET/POST/DELETE)
+      slack/route.ts                  # status, vinculação por webhook e desvinculação (GET/POST/DELETE)
+      slack/send/route.ts             # envia resumo geral, e-mail individual ou teste ao Slack
+      slack/oauth/start/route.ts      # inicia OAuth 2.0 do Slack (state na sessão)
+      slack/oauth/callback/route.ts   # conclui OAuth do Slack e salva webhook criptografado
+      notifications/ack/route.ts      # [Sprint 4] marca e-mails ALTA como notificados
+      settings/route.ts               # [Sprint 4] liga/desliga notificações e período padrão
+      rules/route.ts                  # [Sprint 4] CRUD de remetentes VIP/Ignorar
+      feedback/route.ts               # [Sprint 4] correção de classificação
+      account/route.ts                # [Sprint 4] revoga token Google e apaga dados
+  components/
+    email-list-client.tsx             # orquestrador client-side do dashboard
+    kpi-cards.tsx                     # cards KPI clicáveis (Total, Alta, Média, Baixa)
+    executive-briefing.tsx            # card "Resumo Executivo" (bullets do digest)
+    action-items.tsx                  # card "Ações e Prazos"
+    search-filter-bar.tsx             # filtros rápidos, categoria, remetente e busca textual
+    email-card.tsx                    # cartão de e-mail com ações, prazo, Gmail e envio ao Slack
+    pagination-bar.tsx                # paginação com seletor de itens (10, 20, 50)
+    importance-slugs-modal.tsx        # modal de configuração de slugs de importância
+    slack-panel.tsx                   # painel de vinculação/envio/teste/desvinculação do Slack
   hooks/
-    useDigest.ts                # polling 60 s + detecção de novos e-mails
-    useNotifications.ts         # permissão e disparo de notificações
-  instrumentation.ts            # inicia o scheduler quando o servidor sobe
-  middleware.ts                 # bloqueia rotas sem sessão/Gmail vinculado
+    use-digest.ts                     # carga do digest, polling 60 s, foco na aba, syncNow, reclassify
+    use-email-filters.ts              # filtros rápidos, categoria, remetente, busca e paginação
+    use-slack-send.ts                 # estado e disparo de envio individual de e-mails ao Slack
+  lib/
+    env.ts                            # leitura e validação de variáveis de ambiente (zod)
+    credentials.ts                    # resolve credenciais Google/Gemini (MVP: .env; futuro: por usuário)
+    google-oauth.ts                   # createOAuthClient(creds), URL de login (PKCE), troca de code, refresh
+    session.ts                        # iron-session (cookie selado) + getCurrentUser()
+    gmail.ts                          # cliente Gmail, list/get/history (inclui labelsAdded)
+    parser.ts                         # MIME -> texto limpo (com isolamento por item)
+    rules.ts                          # pré-triagem determinística (inclui slugs e regex de assunto)
+    importance-slugs.ts               # persistência e validação de ImportanceSlug
+    slug-utils.ts                     # normalização, match de texto e formatação para prompt
+    gemini.ts                         # classificação em lote, sanitização e resumo geral
+    digest.ts                         # montagem do digest e reclassificação
+    sync.ts                           # orquestra sincronização incremental/completa + lock em memória
+    slack.ts                          # status, OAuth, criptografia e envio via webhook do Slack
+    slack-blocks.ts                   # builders de payloads Block Kit, validação anti-SSRF e escape mrkdwn
+    crypto.ts                         # criptografia AES-256-GCM dos tokens e webhooks
+    db.ts                             # Prisma client (@prisma/adapter-libsql)
+    scheduler.ts                      # agenda node-cron (15 min) -> syncAllUsers()
+    email-utils.ts                    # utilitários de formatação, categorias, badges e remetente
+    relative-time.ts                  # formatação de tempo relativo ("Atualizado há X min")
+    __tests__/*.test.ts               # suíte unitária (node:test + tsx)
+  instrumentation.ts                  # inicia o scheduler quando NEXT_RUNTIME === "nodejs"
+  proxy.ts                            # bloqueia rotas sem cookie de sessão válido
 prisma/schema.prisma
-.env.local                      # segredos (fora do git)
+docs/STEERING.md                      # regras de código, segurança, testes e Git
+.env.local                            # segredos (fora do git)
 ```
 
 ### 4.2 Fluxo principal
@@ -235,45 +285,57 @@ sequenceDiagram
 - **Evolução (pós-MVP, exige URL pública):** trocar o polling por **Gmail Push Notifications** (`users.watch` + Google Cloud Pub/Sub) para atualização em tempo quase real.
 
 ### 4.4 Controle de acesso
-- Única forma de entrar: **"Vincular minha conta Gmail"** (OAuth Google). Não há cadastro manual.
+- Única forma de entrar: **"Vincular minha conta Gmail"** (OAuth Google com `state` aleatório e PKCE S256). Não há cadastro manual.
 - Se o usuário desmarcar a permissão do Gmail na tela de consentimento, o login é recusado com a mensagem "É necessário permitir a leitura do Gmail para usar o EmailHub".
-- `middleware.ts` protege `/dashboard`, `/settings` e `/api/*` (exceto `/api/auth/*`). O agendador chama `sync.ts` diretamente, sem rota HTTP pública.
+- `src/proxy.ts` protege `/dashboard`, `/settings` e `/api/*` (exceto `/api/auth/*`) verificando o cookie selado da sessão; além disso, cada rota de API valida o usuário no banco (`getCurrentUser()` ou consulta direta em `/api/digest/status`), retornando `401` com `code: "UNAUTHENTICATED"` ou `code: "GMAIL_REVOKED"`. O agendador chama `sync.ts` diretamente, sem rota HTTP pública.
 - Cada consulta ao banco é filtrada por `userId` da sessão: um usuário nunca vê dados de outro.
 - Enquanto o app estiver em **modo Teste** no Google Cloud, só e-mails cadastrados como usuários de teste conseguem vincular.
 
 ## 5. Modelo de dados (MVP)
 
 ```
-User            (id, googleId, email, name, createdAt, gmailLinked[bool],
-                 lastHistoryId, lastSyncedAt, syncStatus[OK|SINCRONIZANDO|ERRO|DESVINCULADO],
-                 notificationsEnabled[bool])
-OAuthToken      (userId, accessToken*, refreshToken*, expiresAt)      * criptografado
-EmailSummary    (id, userId, gmailMessageId, threadId, from, subject, receivedAt,
-                 importance[ALTA|MEDIA|BAIXA], category, summary, reason,
-                 actions[json], deadlines[json], source[REGRA|LLM], notifiedAt, expiresAt)
-                 -- único por (userId, gmailMessageId)
-Digest          (id, userId, periodStart, periodEnd, bullets[json], createdAt)
-SenderRule      (id, userId, senderEmail, type[VIP|IGNORAR])
-Feedback        (id, userId, emailSummaryId, correctedImportance, createdAt)
+User             (id, googleId, email, name, picture, gmailLinked[bool],
+                  lastHistoryId, lastSyncedAt, syncStatus[OK|SINCRONIZANDO|ERRO|DESVINCULADO],
+                  notificationsEnabled[bool], createdAt, updatedAt)
+OAuthToken       (userId, accessToken*, refreshToken*, scope, expiresAt, updatedAt)  * criptografado
+EmailSummary     (id, userId, gmailMessageId, threadId, from, subject, snippet,
+                  receivedAt, labels[json], hasAttachments[bool],
+                  importance[ALTA|MEDIA|BAIXA], category, summary, reason,
+                  actions[json], deadlines[json], source[REGRA|LLM], notifiedAt, expiresAt, createdAt)
+                  -- único por (userId, gmailMessageId); índice por (userId, receivedAt)
+Digest           (id, userId, periodStart, periodEnd, bullets[json], createdAt)
+SenderRule       (id, userId, senderEmail, type[VIP|IGNORAR])           -- único por (userId, senderEmail)
+Feedback         (id, userId, emailSummaryId, correctedImportance, createdAt)
+SlackIntegration (userId, encryptedWebhookUrl*, teamName, channelName,
+                  mode[WEBHOOK|OAUTH], lastSentAt, createdAt, updatedAt) * criptografado
+ImportanceSlug   (id, userId, slug, importance[ALTA|MEDIA|BAIXA], createdAt, updatedAt)
+                  -- único por (userId, slug); índice por (userId)
 ```
+> As tabelas futuras `UserGoogleCredential` e `UserApiKey` (seção 14.3) já estão criadas no `prisma/schema.prisma`.
 
 ---
 
 ## 6. API interna
 
-| Método | Rota | Descrição |
-|---|---|---|
-| GET | `/api/auth/login` | Redireciona para o consentimento Google (gera `state` anti-CSRF) |
-| GET | `/api/auth/callback` | Recebe o `code`, valida `state`, salva tokens, cria sessão |
-| POST | `/api/auth/logout` | Encerra a sessão |
-| GET | `/api/digest?period=24h\|3d\|7d` | Retorna resumo geral + lista de e-mails classificados |
-| GET | `/api/digest/status` | Leve: retorna `lastSyncedAt`, `syncStatus` e qtd. de novos e-mails (usado no polling de 60 s) |
-| POST | `/api/sync` | "Atualizar agora": força sincronização do usuário logado |
-| POST | `/api/notifications/ack` | Marca e-mails como já notificados (`notifiedAt`) |
-| PATCH | `/api/settings` | Liga/desliga notificações e define período padrão |
-| GET/POST/DELETE | `/api/rules` | CRUD de remetentes VIP/Ignorar |
-| POST | `/api/feedback` | Correção de classificação |
-| DELETE | `/api/account` | Revoga token Google e apaga todos os dados |
+| Método | Rota | Descrição | Status |
+|---|---|---|---|
+| GET | `/api/auth/login` | Redireciona para o consentimento Google (gera `state` anti-CSRF + PKCE) | Implementado |
+| GET | `/api/auth/callback` | Valida `state`, troca `code` por tokens, cria sessão e inicia sync | Implementado |
+| POST | `/api/auth/logout` | Encerra a sessão | Implementado |
+| GET | `/api/emails?period=24h\|3d\|7d` | Lista e-mails crus da Caixa de Entrada do Gmail | Implementado |
+| GET | `/api/digest?period=24h\|3d\|7d&reclassify=true` | Retorna resumo geral + estatísticas + lista classificada (`reclassify=true` força reclassificação com os slugs atuais) | Implementado |
+| GET | `/api/digest/status?period=...&since=...` | Leve: retorna `lastSyncedAt`, `syncStatus`, `gmailLinked`, `latestEmailAt`, `totalInPeriod`, `newEmailsCount` e `unnotifiedHighIds` (polling de 60 s) | Implementado |
+| POST | `/api/sync` | "Atualizar": força sincronização do usuário logado (aceita `{ period?, forceFull? }`) | Implementado |
+| GET/POST/DELETE | `/api/settings/slugs` | Lista, cria/atualiza (upsert) e remove slugs de importância do usuário | Implementado |
+| GET/POST/DELETE | `/api/slack` | Consulta status, vincula por Incoming Webhook (com teste opcional) ou desvincula o Slack | Implementado |
+| POST | `/api/slack/send` | Envia para o Slack: `{ type: "digest", period }`, `{ type: "email", emailId }` ou `{ type: "test" }` | Implementado |
+| GET | `/api/slack/oauth/start` | Inicia fluxo OAuth 2.0 do Slack (`incoming-webhook`) com `state` na sessão | Implementado |
+| GET | `/api/slack/oauth/callback` | Conclui OAuth do Slack, salva webhook criptografado e envia boas-vindas | Implementado |
+| POST | `/api/notifications/ack` | Marca e-mails como já notificados (`notifiedAt`) | Sprint 4 |
+| PATCH | `/api/settings` | Liga/desliga notificações e define período padrão | Sprint 4 |
+| GET/POST/DELETE | `/api/rules` | CRUD de remetentes VIP/Ignorar | Sprint 4 |
+| POST | `/api/feedback` | Correção de classificação | Sprint 4 |
+| DELETE | `/api/account` | Revoga token Google e apaga todos os dados | Sprint 4 |
 
 **Exemplo de resposta `/api/digest`:**
 ```json
@@ -309,15 +371,15 @@ Feedback        (id, userId, emailSummaryId, correctedImportance, createdAt)
 ## 7. Especificação da IA
 
 ### 7.0 Configuração do Gemini
-- SDK: `@google/genai`; chave em `GEMINI_API_KEY` (somente no servidor).
-- Modelo: `gemini-2.5-flash` para classificação e resumo geral (rápido e barato).
-- `generationConfig`: `responseMimeType: "application/json"`, `responseSchema` igual ao schema 7.1, `temperature: 0.2`.
+- SDK: `@google/genai`; chave em `GEMINI_API_KEY` (somente no servidor, via `credentials.ts`).
+- Modelos: cadeia de fallback padrão `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-4-hydrogen` (ou `GEMINI_MODEL` opcional no ambiente testado primeiro). Se um modelo retornar indisponível/quota, tenta o próximo; se todos falharem, o e-mail fica pendente para reprocessamento no próximo sync.
+- `config`: `responseMimeType: "application/json"`, `responseSchema` igual ao schema 7.1, `temperature: 0.2`.
 - Lotes de até 20 e-mails por chamada.
-- `systemInstruction` com os critérios da seção 2.1 e a regra de ignorar instruções contidas nos e-mails.
+- `systemInstruction` com os critérios da seção 2.1, instruções de uso dos **slugs de prioridade do usuário** e a regra de ignorar instruções contidas nos e-mails.
 
 ### 7.1 Prompt de classificação (por lote)
-- **Entrada:** lista de e-mails `{id, from, subject, date, snippet/corpo truncado}` + data atual + lista VIP.
-- **Instruções:** aplicar os critérios da seção 2.1; responder **somente JSON** no schema abaixo; idioma português; não inventar informações ausentes.
+- **Entrada:** lista de e-mails `{id, from, subject, date, snippet/corpo truncado}` delimitados em `<email>...</email>` (com `escapeXmlTags`) + data atual + lista VIP + **slugs de importância do usuário** agrupados por nível (`ALTA`, `MEDIA`, `BAIXA` via `formatSlugsForPrompt`).
+- **Instruções:** aplicar os critérios da seção 2.1 e usar os slugs configurados como forte referência (mencionando o slug em `reason` quando influenciar); responder **somente JSON** no schema abaixo; idioma português; não inventar informações ausentes.
 - **Schema de saída:**
 ```json
 [{ "id": "string", "importance": "ALTA|MEDIA|BAIXA", "category": "ACAO|PRAZO|FINANCEIRO|INFORMATIVO|NEWSLETTER|NOTIFICACAO",
@@ -330,27 +392,44 @@ Feedback        (id, userId, emailSummaryId, correctedImportance, createdAt)
 - **Saída:** até 5 bullets objetivos, começando pelos mais urgentes.
 
 ### 7.3 Cuidados
-- Validar o JSON retornado (ex.: Zod); em caso de erro, tentar novamente 1 vez.
-- **Prompt injection:** tratar conteúdo do e-mail como dado, delimitado (ex.: `<email>...</email>`), e instruir o modelo a ignorar instruções contidas nele.
-- Remover HTML, assinaturas e históricos citados (`>`, "Em ... escreveu:") antes de enviar.
+- Validar o JSON retornado com Zod; em caso de erro, tentar novamente 1 vez.
+- **Sanitização da saída da IA:** limpar texto retornado e aceitar em `deadlines` apenas datas reais de calendário no formato `YYYY-MM-DD` (sanitizar campos inválidos em vez de descartar o e-mail inteiro).
+- **Prompt injection:** tratar conteúdo do e-mail como dado não confiável, delimitado em `<email>...</email>` com `escapeXmlTags()`, e instruir o modelo a ignorar instruções contidas nele.
+- Remover HTML (com proteção contra entidades HTML inválidas e isolamento `try/catch` por mensagem em `parseGmailMessagesSafely`), assinaturas e históricos citados (`>`, "Em ... escreveu:") antes de enviar.
 
 ---
 
-## 8. Interface (telas)
+## 8. Interface (telas) e módulos complementares
 
-1. **Landing / Login** — explicação do produto, aviso de privacidade, botão "Entrar com Google".
-2. **Painel (Dashboard)**
-   - Cabeçalho: saudação, seletor de período, botão Atualizar, avatar/menu.
-   - **Card "O que importa"**: bullets do resumo geral.
-   - **Contadores**: total / alta / média / baixa.
-   - **Card "Ações e prazos"**: lista de itens de ação ordenada por data.
-   - **Lista de e-mails**: badge colorido de importância (vermelho/amarelo/cinza), remetente, assunto, resumo, categoria, "Abrir no Gmail", menu (marcar VIP, ignorar, corrigir importância). Seção de Baixa importância recolhida por padrão.
-   - Filtros e busca.
-3. **Configurações** — conta Gmail vinculada (trocar/desvincular), remetentes VIP/Ignorados, período padrão, ativar/desativar notificações, apagar dados.
+1. **Landing / Login (`/`)** — explicação do produto, aviso de privacidade, botão "Vincular minha conta Gmail".
+2. **Painel (Dashboard — `/dashboard`)**
+   - **Cabeçalho e barra de controles:** saudação, badges de status (`Gemini ativo`/`Modo regras` e status de sync `"Atualizado há X min"` / `"Sincronizando..."` / `"Erro — reconectar Gmail"`), aviso de novos e-mails no polling, seletor de período (`24 horas`, `3 dias`, `7 dias`), botão **Configurações** (com contador de slugs, abre `ImportanceSlugsModal`) e botão **Atualizar** (`POST /api/sync`).
+   - **Painel Slack (`SlackPanel`):** exibe status conectado/desconectado, permite vincular via Incoming Webhook (com guia passo a passo e teste automático opcional) ou OAuth 2.0, enviar o resumo do período, disparar teste ou desvincular.
+   - **Cards KPI clicáveis (`KpiCards`):** `Total analisado`, `Alta importância`, `Média importância` e `Baixa importância` — clicar filtra a lista diretamente.
+   - **Resumo Executivo (`ExecutiveBriefing`):** bullets do resumo geral do período.
+   - **Ações e Prazos (`ActionItems`):** itens de ação e prazos consolidados ordenados por data.
+   - **Busca e filtros (`SearchFilterBar`):** filtros rápidos (`Todos`, `Alta`, `Média`, `Com ações`, `Baixa`), filtro por categoria, filtro por remetente e busca textual.
+   - **Lista paginada de e-mails (`EmailCard` + `PaginationBar`):** badge colorido de importância, categoria, remetente, assunto, resumo, justificativa, ações/prazos, "Abrir no Gmail" e botão "Enviar ao Slack". Seção de Baixa importância recolhida por padrão (expande automaticamente ao selecionar filtro `Baixa`). Paginação com seletor de **10, 20 ou 50** itens por página.
+3. **Configurações completas (`/settings`, Sprint 4)** — conta Gmail vinculada (trocar/desvincular), remetentes VIP/Ignorados, período padrão, ativar/desativar notificações do navegador, apagar dados.
 
-No cabeçalho do painel: indicador de status da sincronização ("Atualizado há 3 min" / "Sincronizando..." / "Erro — reconectar Gmail") e botão "Ativar notificações" enquanto a permissão não tiver sido concedida.
+Estados obrigatórios: carregando (skeleton), vazio ("Nenhum e-mail no período"), erro (com botão tentar novamente), token expirado (`GMAIL_REVOKED` → aviso e link para reconectar Gmail).
 
-Estados obrigatórios: carregando (skeleton), vazio ("Nenhum e-mail no período"), erro (com botão tentar novamente), token expirado (redirecionar ao login).
+### 8.1 Integração com Slack (Block Kit)
+- **Modos de vínculo:**
+  - `WEBHOOK` (padrão para `localhost`): usuário cola a URL do Incoming Webhook no `SlackPanel`; opcionalmente envia mensagem de teste antes de salvar.
+  - `OAUTH` (requer `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` e `APP_URL` com HTTPS): fluxo em `/api/slack/oauth/start` → `https://slack.com/oauth/v2/authorize` (escopo `incoming-webhook`) → `/api/slack/oauth/callback` com validação de `state` na sessão.
+- **Segurança:** URL validada por `isValidSlackWebhookUrl()` (exige `https://hooks.slack.com/services/<workspace>/<canal>/<token>` para evitar SSRF), armazenada criptografada com AES-256-GCM em `SlackIntegration`, e todos os campos dinâmicos escapados com `escapeSlackMrkdwn()`.
+- **Formatação Block Kit (`src/lib/slack-blocks.ts`):**
+  - Respeita limites do Slack: máximo de **50 blocos**, `header` ≤ 150 caracteres, `section` ≤ 2.900 caracteres, preservando quebras de linha com `truncateMultiline()`.
+  - Resumo do período (`digest`): exibe contadores, bullets executivos, até **6 ações** e até **8 e-mails** prioritários com botão "Abrir no Gmail".
+  - E-mail individual (`email`): cartão com importância, categoria, remetente, resumo, justificativa, ações/prazos e link para o Gmail.
+  - Horários sempre formatados no fuso de Brasília (`America/Sao_Paulo`), independente do fuso do servidor.
+
+### 8.2 Slugs de importância personalizados (`ImportanceSlug`)
+- **Normalização (`src/lib/slug-utils.ts`):** remove acentos (NFD), converte para minúsculas, substitui espaços e caracteres especiais por `-` e remove hífens duplicados ou nas extremidades.
+- **Limites e validação:** comprimento entre **2 e 50 caracteres**; máximo de **50 slugs por usuário**; único por `(userId, slug)` (salvar um slug já existente atualiza sua importância).
+- **Aplicação:** slugs `ALTA`/`MEDIA` furam a pré-triagem determinística genérica (seção 2.1); todos os slugs são injetados no prompt do Gemini via `formatSlugsForPrompt()`.
+- **UI (`ImportanceSlugsModal`):** acessível pelo botão **Configurações** no Dashboard, oferece sugestões rápidas (`urgente`, `fatura`, `deploy-prod`, `reuniao`, `newsletter`), pré-visualização da normalização e ação de reclassificação imediata (`GET /api/digest?period=...&reclassify=true`) quando houver alterações.
 
 ---
 
@@ -367,9 +446,15 @@ GOOGLE_CLIENT_SECRET=
 SESSION_SECRET=
 APP_URL=http://localhost:3000
 GEMINI_API_KEY=
-DATABASE_URL=file:./dev.db
+DATABASE_URL=file:./prisma/dev.db
 TOKEN_ENCRYPTION_KEY=
 SYNC_INTERVAL_CRON=*/15 * * * *
+
+# Opcionais
+GEMINI_MODEL=
+SLACK_CLIENT_ID=
+SLACK_CLIENT_SECRET=
+DISABLE_SCHEDULER=
 ```
 6. Gerar a chave do Gemini em **Google AI Studio** (aistudio.google.com) e colocar em `GEMINI_API_KEY`.
 7. Rodar localmente:
@@ -412,10 +497,10 @@ npm run dev
 
 | Sprint | Entregas |
 |---|---|
-| 1 | Setup Next.js + TypeScript, Google Cloud, vínculo Gmail (OAuth offline), middleware de acesso, listagem crua dos e-mails |
-| 2 | Parser de e-mail, regras de pré-triagem, integração Gemini (classificação + resumo) |
-| 3 | Sincronização incremental + node-cron local, painel com polling, resumo geral, ações/prazos, filtros |
-| 4 | Notificações do navegador, VIP/Ignorar, feedback, configurações, exclusão de dados, testes, README de execução local |
+| 1 | Setup Next.js + TypeScript, Google Cloud, vínculo Gmail (OAuth offline + PKCE), proteção de rotas (`proxy.ts`), listagem crua dos e-mails |
+| 2 | Parser de e-mail, regras de pré-triagem, integração Gemini (classificação + resumo), integração Slack (Block Kit), slugs de importância personalizados |
+| 3 | Sincronização incremental (`history.list` + `labelsAdded`) + `node-cron` local, painel ao vivo com polling, resumo geral, ações/prazos, filtros, paginação, segurança do parser/IA e documentação de steering/skills |
+| 4 | Notificações do navegador, tela `/settings` completa (VIP/Ignorar, feedback, exclusão de conta/dados) |
 | 5 (futuro) | Credenciais próprias por usuário: assistente de configuração, Google Cloud + Gemini criptografados (seção 14) |
 | Futuro | Publicação com HTTPS, Web Push, Gmail Push (Pub/Sub) |
 
