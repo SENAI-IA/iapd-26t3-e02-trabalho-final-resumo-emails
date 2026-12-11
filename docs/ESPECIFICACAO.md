@@ -160,7 +160,7 @@ src/
       auth/callback/route.ts          # valida state, troca code por tokens, cria sessão e dispara sync
       auth/logout/route.ts            # encerra sessão
       emails/route.ts                 # listagem direta de e-mails do Gmail por período
-      digest/route.ts                 # resumo geral + lista de e-mails (aceita ?reclassify=true)
+      digest/route.ts                 # resumo geral + lista de e-mails (GET) e reclassificação (POST)
       digest/status/route.ts          # status leve para polling de 60 s
       sync/route.ts                   # força sincronização do usuário (aceita period e forceFull)
       settings/slugs/route.ts         # CRUD de slugs de importância (GET/POST/DELETE)
@@ -200,6 +200,7 @@ src/
     gemini.ts                         # classificação em lote, sanitização e resumo geral
     digest.ts                         # montagem do digest e reclassificação
     sync.ts                           # orquestra sincronização incremental/completa + lock em memória
+    rate-limit.ts                     # limite de requisições por usuário e controle de concorrência do digest
     slack.ts                          # status, OAuth, criptografia e envio via webhook do Slack
     slack-blocks.ts                   # builders de payloads Block Kit, validação anti-SSRF e escape mrkdwn
     crypto.ts                         # criptografia AES-256-GCM dos tokens e webhooks
@@ -323,7 +324,8 @@ ImportanceSlug   (id, userId, slug, importance[ALTA|MEDIA|BAIXA], createdAt, upd
 | GET | `/api/auth/callback` | Valida `state`, troca `code` por tokens, cria sessão e inicia sync | Implementado |
 | POST | `/api/auth/logout` | Encerra a sessão | Implementado |
 | GET | `/api/emails?period=24h\|3d\|7d` | Lista e-mails crus da Caixa de Entrada do Gmail | Implementado |
-| GET | `/api/digest?period=24h\|3d\|7d&reclassify=true` | Retorna resumo geral + estatísticas + lista classificada (`reclassify=true` força reclassificação com os slugs atuais) | Implementado |
+| GET | `/api/digest?period=24h\|3d\|7d` | Retorna resumo geral + estatísticas + lista classificada. O parâmetro `reclassify` é recusado com `405` (use o `POST`) | Implementado |
+| POST | `/api/digest` | Reclassifica os e-mails do período com os slugs atuais (corpo `{ period, reclassify: true }`); no máximo 1 vez a cada 60 s por usuário | Implementado |
 | GET | `/api/digest/status?period=...&since=...` | Leve: retorna `lastSyncedAt`, `syncStatus`, `gmailLinked`, `latestEmailAt`, `totalInPeriod`, `newEmailsCount` e `unnotifiedHighIds` (polling de 60 s) | Implementado |
 | POST | `/api/sync` | "Atualizar": força sincronização do usuário logado (aceita `{ period?, forceFull? }`) | Implementado |
 | GET/POST/DELETE | `/api/settings/slugs` | Lista, cria/atualiza (upsert) e remove slugs de importância do usuário | Implementado |
@@ -336,6 +338,18 @@ ImportanceSlug   (id, userId, slug, importance[ALTA|MEDIA|BAIXA], createdAt, upd
 | GET/POST/DELETE | `/api/rules` | CRUD de remetentes VIP/Ignorar | Sprint 4 |
 | POST | `/api/feedback` | Correção de classificação | Sprint 4 |
 | DELETE | `/api/account` | Revoga token Google e apaga todos os dados | Sprint 4 |
+
+**Limite de requisições por usuário** (`src/lib/rate-limit.ts`, em memória): acima do limite a rota responde `429` com `code: "RATE_LIMITED"` e o cabeçalho `Retry-After`.
+
+| Rota | Limite |
+|---|---|
+| `GET /api/digest` | 30 por minuto |
+| `POST /api/digest` (reclassificação) | 1 a cada 60 s |
+| `POST /api/sync` | 6 por minuto |
+| `POST /api/slack/send` | 10 por minuto |
+| `POST /api/slack` (vincular/testar webhook) | 5 por minuto |
+
+Leituras iguais do digest feitas ao mesmo tempo pelo mesmo usuário compartilham a mesma execução, e a reclassificação roda sozinha (as demais aguardam).
 
 **Exemplo de resposta `/api/digest`:**
 ```json
@@ -429,7 +443,7 @@ Estados obrigatórios: carregando (skeleton), vazio ("Nenhum e-mail no período"
 - **Normalização (`src/lib/slug-utils.ts`):** remove acentos (NFD), converte para minúsculas, substitui espaços e caracteres especiais por `-` e remove hífens duplicados ou nas extremidades.
 - **Limites e validação:** comprimento entre **2 e 50 caracteres**; máximo de **50 slugs por usuário**; único por `(userId, slug)` (salvar um slug já existente atualiza sua importância).
 - **Aplicação:** slugs `ALTA`/`MEDIA` furam a pré-triagem determinística genérica (seção 2.1); todos os slugs são injetados no prompt do Gemini via `formatSlugsForPrompt()`.
-- **UI (`ImportanceSlugsModal`):** acessível pelo botão **Configurações** no Dashboard, oferece sugestões rápidas (`urgente`, `fatura`, `deploy-prod`, `reuniao`, `newsletter`), pré-visualização da normalização e ação de reclassificação imediata (`GET /api/digest?period=...&reclassify=true`) quando houver alterações.
+- **UI (`ImportanceSlugsModal`):** acessível pelo botão **Configurações** no Dashboard, oferece sugestões rápidas (`urgente`, `fatura`, `deploy-prod`, `reuniao`, `newsletter`), pré-visualização da normalização e ação de reclassificação imediata (`POST /api/digest` com `{ period, reclassify: true }`) quando houver alterações.
 
 ---
 
