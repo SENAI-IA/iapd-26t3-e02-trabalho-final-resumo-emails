@@ -13,6 +13,7 @@ import {
 import { GmailAccessRevokedError } from "./google-oauth";
 import { listImportanceSlugs } from "./importance-slugs";
 import type { ParsedEmail } from "./parser";
+import { redactSensitiveData } from "./redact";
 import { applyPreTriageRules, type Category, type Importance } from "./rules";
 import type { ImportanceSlugRule } from "./slug-utils";
 
@@ -205,6 +206,8 @@ const defaultDeps: SyncDeps = {
         userId_gmailMessageId: { userId, gmailMessageId: entry.email.id },
       },
       update: {
+        subject: entry.email.subject,
+        snippet: entry.email.snippet,
         importance: entry.importance,
         category: entry.category,
         summary: entry.summary,
@@ -337,6 +340,7 @@ export async function classifyAndPersistEmails(params: {
 
   const pendingForLlm: { email: ParsedEmail; forceHigh: boolean; vipReason?: string }[] = [];
   const toPersist: EmailToPersist[] = [];
+  let importantCount = 0;
 
   for (const email of parsedEmails) {
     const decision = applyPreTriageRules(email, {
@@ -345,8 +349,16 @@ export async function classifyAndPersistEmails(params: {
       importanceSlugs,
     });
     if (decision.decided) {
+      if (decision.importance === "ALTA" || decision.importance === "MEDIA") {
+        importantCount++;
+      }
+      const safeEmail: ParsedEmail = {
+        ...email,
+        subject: redactSensitiveData(email.subject),
+        snippet: decision.sensitive ? "" : redactSensitiveData(email.snippet),
+      };
       toPersist.push({
-        email,
+        email: safeEmail,
         importance: decision.importance,
         category: decision.category,
         summary: decision.summary,
@@ -386,9 +398,12 @@ export async function classifyAndPersistEmails(params: {
     }
   }
 
-  let importantCount = 0;
-
   for (const item of pendingForLlm) {
+    const safeEmail: ParsedEmail = {
+      ...item.email,
+      subject: redactSensitiveData(item.email.subject),
+      snippet: redactSensitiveData(item.email.snippet),
+    };
     const classified = llmMap.get(item.email.id);
     if (classified) {
       const importance: Importance = item.forceHigh ? "ALTA" : classified.importance;
@@ -399,7 +414,7 @@ export async function classifyAndPersistEmails(params: {
       if (importance === "ALTA" || importance === "MEDIA") importantCount++;
 
       toPersist.push({
-        email: item.email,
+        email: safeEmail,
         importance,
         category: classified.category,
         summary: classified.summary,
@@ -413,10 +428,10 @@ export async function classifyAndPersistEmails(params: {
       if (importance === "ALTA" || importance === "MEDIA") importantCount++;
 
       toPersist.push({
-        email: item.email,
+        email: safeEmail,
         importance,
         category: "INFORMATIVO",
-        summary: item.email.snippet || item.email.subject,
+        summary: safeEmail.snippet || safeEmail.subject,
         reason: item.forceHigh ? "Remetente marcado como VIP." : PENDING_AI_REASON,
         actions: [],
         deadlines: [],

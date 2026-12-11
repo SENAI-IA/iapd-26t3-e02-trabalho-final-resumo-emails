@@ -115,6 +115,28 @@ describe("parser", () => {
     assert.equal(cleaned.length, 2001); // 2000 + '…'
   });
 
+  it("mascara códigos OTP, URLs com tokens e JWTs no corpo limpo sem corromper valores e datas", () => {
+    const raw = [
+      "Seu código de verificação é 482910.",
+      "Ou acesse https://conta.exemplo.com/reset-password?token=abc123SECRETtoken999 para continuar.",
+      "Token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signatureSecret12345",
+      "Fatura #99 no valor de R$ 1.250,00 vence em 2026-12-10.",
+      "Relatório normal: https://empresa.com/relatorios/2026",
+    ].join("\n");
+
+    const cleaned = cleanEmailBody(raw);
+    assert.ok(!cleaned.includes("482910"));
+    assert.ok(!cleaned.includes("abc123SECRETtoken999"));
+    assert.ok(!cleaned.includes("signatureSecret12345"));
+    assert.ok(cleaned.includes("[CODIGO_OCULTADO]"));
+    assert.ok(cleaned.includes("https://conta.exemplo.com/[LINK_SENSIVEL_OCULTADO]"));
+    assert.ok(cleaned.includes("[TOKEN_OCULTADO]"));
+    // Dados legítimos preservados
+    assert.ok(cleaned.includes("R$ 1.250,00"));
+    assert.ok(cleaned.includes("2026-12-10"));
+    assert.ok(cleaned.includes("https://empresa.com/relatorios/2026"));
+  });
+
   it("prefere text/plain sobre text/html em mensagens multipart", () => {
     const plain = Buffer.from("Texto limpo importante").toString("base64url");
     const html = Buffer.from("<p>Versão HTML</p>").toString("base64url");

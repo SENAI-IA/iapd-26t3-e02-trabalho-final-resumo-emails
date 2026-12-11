@@ -250,4 +250,47 @@ describe("slack-blocks", () => {
     assert.equal(truncateMultiline("linha1\nlinha2\nlinha3", 10), "linha1\nli…");
     assert.equal(truncateMultiline("linha1\nlinha2", 8), "linha1…");
   });
+
+  it("mascara códigos OTP e links de redefinição antes de enviar payloads ao Slack", () => {
+    const sensitiveEmail: DigestEmailItem = {
+      ...sampleEmail,
+      subject: "482910 é seu código de verificação",
+      summary: "Use o código 482910 ou abra https://app.exemplo.com/reset-password?token=segredoXYZ123",
+      reason: "Token de acesso: 991827",
+      actions: ["Confirmar em https://app.exemplo.com/verify?code=secretABC"],
+    };
+
+    const singleSerialized = JSON.stringify(
+      buildEmailSlackBlocks(sensitiveEmail, "user@gmail.com"),
+    );
+    assert.ok(!singleSerialized.includes("482910"));
+    assert.ok(!singleSerialized.includes("segredoXYZ123"));
+    assert.ok(!singleSerialized.includes("991827"));
+    assert.ok(!singleSerialized.includes("secretABC"));
+    assert.ok(singleSerialized.includes(sensitiveEmail.gmailUrl));
+
+    const digest: DigestResponse = {
+      period: "24h",
+      generatedAt: "2026-12-10T20:00:00.000Z",
+      aiEnabled: true,
+      overview: ["Seu código de verificação é 482910"],
+      stats: { total: 1, alta: 1, media: 0, baixa: 0 },
+      actionItems: [
+        {
+          emailId: sensitiveEmail.id,
+          from: sensitiveEmail.from,
+          subject: sensitiveEmail.subject,
+          text: "Abrir https://app.exemplo.com/reset-password?token=segredoXYZ123",
+          deadline: null,
+          gmailUrl: sensitiveEmail.gmailUrl,
+        },
+      ],
+      emails: [sensitiveEmail],
+    };
+
+    const digestSerialized = JSON.stringify(buildDigestSlackBlocks(digest, "user@gmail.com"));
+    assert.ok(!digestSerialized.includes("482910"));
+    assert.ok(!digestSerialized.includes("segredoXYZ123"));
+    assert.ok(digestSerialized.includes(sensitiveEmail.gmailUrl));
+  });
 });

@@ -1,5 +1,6 @@
 import type { DigestEmailItem, DigestResponse } from "./digest";
 import type { InboxPeriod } from "./gmail";
+import { redactSensitiveData } from "./redact";
 import type { Category, Importance } from "./rules";
 
 export type SlackPlainTextObject = {
@@ -214,7 +215,7 @@ export function buildDigestSlackBlocks(
   if (digest.overview.length > 0) {
     const overviewLines = digest.overview
       .slice(0, 6)
-      .map((b) => `• ${escapeSlackMrkdwn(b)}`)
+      .map((b) => `• ${escapeSlackMrkdwn(redactSensitiveData(b))}`)
       .join("\n");
     blocks.push({
       type: "section",
@@ -239,7 +240,7 @@ export function buildDigestSlackBlocks(
       .slice(0, MAX_ACTIONS_IN_DIGEST)
       .map((item) => {
         const deadlineTag = item.deadline ? ` *(Prazo: ${formatDeadline(item.deadline)})*` : "";
-        return `• ${escapeSlackMrkdwn(item.text)}${deadlineTag} — _${escapeSlackMrkdwn(item.from)}_ (<${item.gmailUrl}|Abrir>)`;
+        return `• ${escapeSlackMrkdwn(redactSensitiveData(item.text))}${deadlineTag} — _${escapeSlackMrkdwn(item.from)}_ (<${item.gmailUrl}|Abrir>)`;
       })
       .join("\n");
 
@@ -276,9 +277,9 @@ export function buildDigestSlackBlocks(
       const meta = IMPORTANCE_META[email.importance];
       const catLabel = CATEGORY_LABELS[email.category] ?? email.category;
       const lines = [
-        `${meta.emoji} *${escapeSlackMrkdwn(truncateText(email.subject, 120))}*`,
+        `${meta.emoji} *${escapeSlackMrkdwn(truncateText(redactSensitiveData(email.subject), 120))}*`,
         `_${escapeSlackMrkdwn(truncateText(email.from, 90))}_  •  ${catLabel}  •  ${formatDatePtBr(email.receivedAt)}`,
-        escapeSlackMrkdwn(truncateText(email.summary, 400)),
+        escapeSlackMrkdwn(truncateText(redactSensitiveData(email.summary), 400)),
       ];
 
       if (email.deadlines.length > 0) {
@@ -331,13 +332,16 @@ export function buildEmailSlackBlocks(
 ): SlackBlockKitPayload {
   const meta = IMPORTANCE_META[email.importance];
   const catLabel = CATEGORY_LABELS[email.category] ?? email.category;
+  const safeSubject = redactSensitiveData(email.subject);
+  const safeSummary = redactSensitiveData(email.summary);
+  const safeReason = email.reason ? redactSensitiveData(email.reason) : "";
 
   const blocks: SlackBlock[] = [
     {
       type: "header",
       text: {
         type: "plain_text",
-        text: truncateText(`${meta.emoji} ${email.subject}`, MAX_HEADER_CHARS),
+        text: truncateText(`${meta.emoji} ${safeSubject}`, MAX_HEADER_CHARS),
         emoji: true,
       },
     },
@@ -365,8 +369,8 @@ export function buildEmailSlackBlocks(
       text: {
         type: "mrkdwn",
         text: truncateMultiline(
-          `*Resumo*\n${escapeSlackMrkdwn(email.summary)}${
-            email.reason ? `\n\n_Motivo: ${escapeSlackMrkdwn(email.reason)}_` : ""
+          `*Resumo*\n${escapeSlackMrkdwn(safeSummary)}${
+            safeReason ? `\n\n_Motivo: ${escapeSlackMrkdwn(safeReason)}_` : ""
           }`,
           MAX_SECTION_CHARS,
         ),
@@ -381,7 +385,7 @@ export function buildEmailSlackBlocks(
     }
     if (email.actions.length > 0) {
       details.push(
-        `*📌 Ações:*\n${email.actions.map((a) => `• ${escapeSlackMrkdwn(a)}`).join("\n")}`,
+        `*📌 Ações:*\n${email.actions.map((a) => `• ${escapeSlackMrkdwn(redactSensitiveData(a))}`).join("\n")}`,
       );
     }
     blocks.push({
@@ -411,7 +415,7 @@ export function buildEmailSlackBlocks(
   });
 
   return {
-    text: `${meta.emoji} [${meta.label}] ${email.subject} — ${email.summary}`,
+    text: `${meta.emoji} [${meta.label}] ${safeSubject} — ${safeSummary}`,
     blocks,
   };
 }
