@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { appUrl } from "@/lib/env";
 import { getGoogleCredentials } from "@/lib/credentials";
 import { encrypt } from "@/lib/crypto";
 import { db } from "@/lib/db";
@@ -23,11 +24,11 @@ export async function GET(request: Request) {
 
   if (oauthError) {
     const codeParam = oauthError === "access_denied" ? "access_denied" : "oauth_error";
-    return NextResponse.redirect(new URL(`/?error=${codeParam}`, request.url));
+    return NextResponse.redirect(appUrl(`/?error=${codeParam}`));
   }
 
   if (!code || !state || !expectedState || state !== expectedState || !codeVerifier) {
-    return NextResponse.redirect(new URL("/?error=invalid_state", request.url));
+    return NextResponse.redirect(appUrl("/?error=invalid_state"));
   }
 
   try {
@@ -74,6 +75,7 @@ export async function GET(request: Request) {
     });
 
     session.userId = user.id;
+    session.sessionVersion = user.sessionVersion;
     await session.save();
 
     // Dispara carga inicial imediatamente em segundo plano (seção 4.3)
@@ -84,12 +86,12 @@ export async function GET(request: Request) {
       );
     });
 
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return NextResponse.redirect(appUrl("/dashboard"));
   } catch (err) {
     if (err instanceof MissingGmailScopeError) {
-      return NextResponse.redirect(new URL("/?error=gmail_scope_required", request.url));
+      return NextResponse.redirect(appUrl("/?error=gmail_scope_required"));
     }
     console.error("[auth/callback] Falha ao concluir OAuth:", err instanceof Error ? err.message : err);
-    return NextResponse.redirect(new URL("/?error=oauth_failed", request.url));
+    return NextResponse.redirect(appUrl("/?error=oauth_failed"));
   }
 }

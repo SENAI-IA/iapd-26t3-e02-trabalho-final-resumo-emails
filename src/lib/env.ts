@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { appOrigin } from "./request-security";
 
 const schema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(1, "Defina GOOGLE_CLIENT_ID no .env.local"),
@@ -35,6 +36,16 @@ export function env(): Env {
     cached = parseEnv(process.env);
   }
   return cached;
+}
+
+/**
+ * URL absoluta dentro do app, sempre a partir de APP_URL. Redirecionamentos não
+ * usam request.url: atrás de um proxy reverso o Host pode vir forjado.
+ * Não passa por env() para continuar funcionando em fluxos de erro de configuração
+ * (ex.: /api/auth/login -> /?error=config) quando outras chaves ainda faltam.
+ */
+export function appUrl(path: string): URL {
+  return new URL(path, appOrigin(process.env.APP_URL));
 }
 
 /** Limpa o cache interno (uso exclusivo em testes). */

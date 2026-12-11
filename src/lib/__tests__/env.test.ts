@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { describe, it } from "node:test";
-import { parseEnv } from "../env";
+import { afterEach, describe, it } from "node:test";
+import { appUrl, parseEnv, resetEnvCache } from "../env";
 
 function makeValidRawEnv(): Record<string, string | undefined> {
   return {
@@ -68,5 +68,50 @@ describe("env", () => {
       () => parseEnv({ ...makeValidRawEnv(), APP_URL: "nao-e-uma-url" }),
       /APP_URL/,
     );
+  });
+});
+
+describe("appUrl", () => {
+  const originalEnv = {
+    APP_URL: process.env.APP_URL,
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    SESSION_SECRET: process.env.SESSION_SECRET,
+    TOKEN_ENCRYPTION_KEY: process.env.TOKEN_ENCRYPTION_KEY,
+  };
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    resetEnvCache();
+  });
+
+  it("monta URL absoluta a partir de APP_URL mesmo quando outras variáveis obrigatórias estão ausentes", () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.SESSION_SECRET;
+    delete process.env.TOKEN_ENCRYPTION_KEY;
+    process.env.APP_URL = "https://emailhub.exemplo.com/subpath";
+    resetEnvCache();
+
+    assert.equal(appUrl("/?error=config").toString(), "https://emailhub.exemplo.com/?error=config");
+  });
+
+  it("usa http://localhost:3000 como fallback quando APP_URL está ausente ou inválida", () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.APP_URL;
+    resetEnvCache();
+
+    assert.equal(appUrl("/dashboard").toString(), "http://localhost:3000/dashboard");
+
+    process.env.APP_URL = "nao-e-url";
+    resetEnvCache();
+
+    assert.equal(appUrl("/?error=config").toString(), "http://localhost:3000/?error=config");
   });
 });

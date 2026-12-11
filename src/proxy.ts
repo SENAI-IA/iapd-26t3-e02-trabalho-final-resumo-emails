@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { unsealData } from "iron-session";
+import { appOrigin, isCrossOriginMutation } from "@/lib/request-security";
 import { SESSION_COOKIE_NAME, type SessionData } from "@/lib/session";
 
 async function hasValidSessionCookie(request: NextRequest): Promise<boolean> {
@@ -18,6 +19,20 @@ async function hasValidSessionCookie(request: NextRequest): Promise<boolean> {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const origin = appOrigin(process.env.APP_URL);
+
+  // CSRF: vale também para /api/auth/logout, por isso vem antes da exceção abaixo
+  if (
+    pathname.startsWith("/api/") &&
+    isCrossOriginMutation(
+      request.method,
+      request.headers.get("origin"),
+      request.headers.get("referer"),
+      origin,
+    )
+  ) {
+    return NextResponse.json({ error: "Origem da requisição não permitida." }, { status: 403 });
+  }
 
   if (pathname.startsWith("/api/auth/")) {
     return NextResponse.next();
@@ -31,7 +46,8 @@ export async function proxy(request: NextRequest) {
         { status: 401 },
       );
     }
-    return NextResponse.redirect(new URL("/", request.url));
+    // Base fixa (APP_URL), nunca o Host da requisição
+    return NextResponse.redirect(new URL("/", origin));
   }
 
   return NextResponse.next();

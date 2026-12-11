@@ -1,16 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
+import { appUrl } from "@/lib/env";
 import { getCurrentUser, getSession } from "@/lib/session";
 import { buildSlackOAuthUrl, isSlackOAuthConfigured } from "@/lib/slack";
 
-export async function GET(request: Request) {
+export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.redirect(new URL("/", request.url));
+    return NextResponse.redirect(appUrl("/"));
   }
 
   if (!isSlackOAuthConfigured()) {
-    return NextResponse.redirect(new URL("/dashboard?slack=oauth_not_configured", request.url));
+    return NextResponse.redirect(appUrl("/dashboard?slack=oauth_not_configured"));
   }
 
   const state = randomBytes(24).toString("base64url");

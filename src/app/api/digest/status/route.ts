@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import type { InboxPeriod } from "@/lib/gmail";
-import { getSession } from "@/lib/session";
+import { getSession, isSessionVersionCurrent } from "@/lib/session";
 import { isUserSyncInProgress, periodStartDate } from "@/lib/sync";
 
 const periodSchema = z.enum(["24h", "3d", "7d"]).default("24h");
@@ -19,9 +19,11 @@ export type DigestStatusResponse = {
 
 export async function GET(request: Request) {
   let userId: string | undefined;
+  let sessionVersion: number | undefined;
   try {
     const session = await getSession();
     userId = session.userId;
+    sessionVersion = session.sessionVersion;
   } catch {
     return NextResponse.json(
       { error: "Sessão inválida ou expirada.", code: "UNAUTHENTICATED" },
@@ -43,11 +45,12 @@ export async function GET(request: Request) {
       gmailLinked: true,
       lastSyncedAt: true,
       syncStatus: true,
+      sessionVersion: true,
       token: { select: { userId: true } },
     },
   });
 
-  if (!user) {
+  if (!user || !isSessionVersionCurrent(sessionVersion, user.sessionVersion)) {
     return NextResponse.json(
       { error: "Sessão inválida ou Gmail não vinculado.", code: "UNAUTHENTICATED" },
       { status: 401 },

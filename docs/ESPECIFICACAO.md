@@ -288,7 +288,7 @@ sequenceDiagram
 ### 4.4 Controle de acesso
 - Única forma de entrar: **"Vincular minha conta Gmail"** (OAuth Google com `state` aleatório e PKCE S256). Não há cadastro manual.
 - Se o usuário desmarcar a permissão do Gmail na tela de consentimento, o login é recusado com a mensagem "É necessário permitir a leitura do Gmail para usar o EmailHub".
-- `src/proxy.ts` protege `/dashboard`, `/settings` e `/api/*` (exceto `/api/auth/*`) verificando o cookie selado da sessão; além disso, cada rota de API valida o usuário no banco (`getCurrentUser()` ou consulta direta em `/api/digest/status`), retornando `401` com `code: "UNAUTHENTICATED"` ou `code: "GMAIL_REVOKED"`. O agendador chama `sync.ts` diretamente, sem rota HTTP pública.
+- `src/proxy.ts` protege `/dashboard`, `/settings` e `/api/*` (exceto `/api/auth/*`) verificando o cookie selado da sessão (TTL de 24 h) e recusa (`403`) mutações (`POST`/`PUT`/`PATCH`/`DELETE`) em `/api/*` cuja origem (`Origin`/`Referer`) não coincida com `APP_URL`; além disso, cada rota de API valida o usuário e a `sessionVersion` no banco (`getCurrentUser()` ou consulta direta em `/api/digest/status`), retornando `401` com `code: "UNAUTHENTICATED"` ou `code: "GMAIL_REVOKED"`. O logout incrementa `sessionVersion` para invalidar cópias antigas do cookie. Redirecionamentos usam sempre `APP_URL` como base, e `next.config.ts` aplica cabeçalhos HTTP de segurança (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` e `HSTS` em produção). O agendador chama `sync.ts` diretamente, sem rota HTTP pública.
 - Cada consulta ao banco é filtrada por `userId` da sessão: um usuário nunca vê dados de outro.
 - Enquanto o app estiver em **modo Teste** no Google Cloud, só e-mails cadastrados como usuários de teste conseguem vincular.
 
@@ -297,7 +297,7 @@ sequenceDiagram
 ```
 User             (id, googleId, email, name, picture, gmailLinked[bool],
                   lastHistoryId, lastSyncedAt, syncStatus[OK|SINCRONIZANDO|ERRO|DESVINCULADO],
-                  notificationsEnabled[bool], createdAt, updatedAt)
+                  notificationsEnabled[bool], sessionVersion[int], createdAt, updatedAt)
 OAuthToken       (userId, accessToken*, refreshToken*, scope, expiresAt, updatedAt)  * criptografado
 EmailSummary     (id, userId, gmailMessageId, threadId, from, subject, snippet,
                   receivedAt, labels[json], hasAttachments[bool],

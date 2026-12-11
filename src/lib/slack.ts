@@ -27,6 +27,28 @@ export class SlackDeliveryError extends Error {
   }
 }
 
+export const SLACK_FETCH_TIMEOUT_MS = 10_000;
+
+/**
+ * fetch para o Slack com prazo e sem seguir redirecionamentos: sem timeout um
+ * Slack lento segurava a rota indefinidamente, e um redirect poderia levar o
+ * payload (resumos de e-mail) para outro host.
+ */
+async function slackFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, {
+      ...init,
+      redirect: "error",
+      signal: AbortSignal.timeout(SLACK_FETCH_TIMEOUT_MS),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "TimeoutError") {
+      throw new SlackDeliveryError(`O Slack não respondeu em ${SLACK_FETCH_TIMEOUT_MS / 1000} s.`);
+    }
+    throw new SlackDeliveryError("Falha de rede ao falar com o Slack.");
+  }
+}
+
 export function isSlackOAuthConfigured(): boolean {
   const e = env();
   return Boolean(e.SLACK_CLIENT_ID && e.SLACK_CLIENT_SECRET);
@@ -65,7 +87,7 @@ export async function exchangeSlackOAuthCode(code: string): Promise<{
     redirect_uri: redirectUri,
   });
 
-  const res = await fetch("https://slack.com/api/oauth.v2.access", {
+  const res = await slackFetch("https://slack.com/api/oauth.v2.access", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
@@ -185,7 +207,7 @@ export async function postToSlackWebhook(
     throw new SlackDeliveryError("URL do Webhook do Slack inválida.");
   }
 
-  const res = await fetch(webhookUrl, {
+  const res = await slackFetch(webhookUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify(payload),
