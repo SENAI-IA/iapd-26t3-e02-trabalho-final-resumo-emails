@@ -5,10 +5,12 @@ import { appOrigin, isCrossOriginMutation } from "../request-security";
 const APP = "http://localhost:3000";
 
 describe("request-security", () => {
-  it("deriva a origem do APP_URL e usa localhost:3000 quando ausente", () => {
+  it("deriva a origem do APP_URL e usa localhost:3000 quando ausente ou inválida", () => {
     assert.equal(appOrigin("https://emailhub.exemplo.com/algum/caminho"), "https://emailhub.exemplo.com");
     assert.equal(appOrigin(undefined), APP);
     assert.equal(appOrigin(""), APP);
+    assert.equal(appOrigin("localhost:3000"), APP);
+    assert.equal(appOrigin("nao-e-uma-url"), APP);
   });
 
   it("libera métodos de leitura mesmo vindos de outra origem", () => {

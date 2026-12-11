@@ -5,16 +5,18 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /** Mesmo padrão de env.ts; o proxy lê process.env direto. */
 export const DEFAULT_APP_URL = "http://localhost:3000";
 
-export function appOrigin(appUrl: string | undefined): string {
-  return new URL(appUrl || DEFAULT_APP_URL).origin;
-}
-
 function originOf(url: string): string | null {
   try {
-    return new URL(url).origin;
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.origin;
   } catch {
     return null;
   }
+}
+
+export function appOrigin(appUrl: string | undefined): string {
+  return (appUrl ? originOf(appUrl) : null) ?? DEFAULT_APP_URL;
 }
 
 /**

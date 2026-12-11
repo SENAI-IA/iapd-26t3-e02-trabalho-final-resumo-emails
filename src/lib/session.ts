@@ -47,10 +47,6 @@ export type CurrentUser = {
   syncStatus: string;
 };
 
-/**
- * Retorna o usuário autenticado com Gmail vinculado, ou null.
- * Sempre valida no banco para garantir que o acesso não foi revogado.
- */
 /** A sessão só vale se foi emitida depois do último logout (mesma versão do banco). */
 export function isSessionVersionCurrent(
   sessionVersion: number | undefined,
@@ -59,6 +55,34 @@ export function isSessionVersionCurrent(
   return sessionVersion === userVersion;
 }
 
+export type RevokeSessionDeps = {
+  updateMany: (args: {
+    where: { id: string; sessionVersion: number };
+    data: { sessionVersion: { increment: number } };
+  }) => Promise<{ count: number }>;
+};
+
+/**
+ * Incrementa `User.sessionVersion` para invalidar cópias do cookie após logout.
+ * Filtra pela versão do cookie atual para impedir que um cookie já revogado
+ * derrube uma sessão mais recente do usuário.
+ */
+export async function revokeUserSession(
+  userId: string,
+  sessionVersion: number | undefined,
+  deps: RevokeSessionDeps = { updateMany: (args) => db.user.updateMany(args) },
+): Promise<void> {
+  if (typeof sessionVersion !== "number") return;
+  await deps.updateMany({
+    where: { id: userId, sessionVersion },
+    data: { sessionVersion: { increment: 1 } },
+  });
+}
+
+/**
+ * Retorna o usuário autenticado com Gmail vinculado, ou null.
+ * Sempre valida no banco para garantir que o acesso não foi revogado.
+ */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   let userId: string | undefined;
   let sessionVersion: number | undefined;
